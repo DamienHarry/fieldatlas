@@ -11,6 +11,10 @@ FieldAtlas is a local-first concept map for physics notes. Select a topic to see
 3. Edit the source notes and select **Build map**. Add `# Phase space` followed by a short explanation to resolve the gap.
 4. To use your own notes, replace the sample or select **Import files** to append multiple Markdown documents. **Export checklist** saves a Markdown to-do list for the current map.
 
+## Reproducible physics example
+
+[Harmonic oscillator convergence](examples/oscillator/README.md) connects FieldAtlas notes to Phase Loom trajectories. Compare numerical errors at the same physical time and see why the choice of sample can change the apparent convergence order.
+
 ## Notebook format
 
 ```markdown
