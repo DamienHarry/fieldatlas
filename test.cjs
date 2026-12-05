@@ -43,8 +43,10 @@ test('detects cycles without duplicating study steps', () => {
 test('handles blank, untitled, and BOM imports', () => {
   assert.equal(parseNotebook(' ').notes.length,0);
   assert.equal(parseNotebook('Just some notes').notes[0].title,'Untitled');
-  assert.equal(importedNote('Work.md','Formula'),'# Work\n\nFormula');
-  assert.equal(importedNote('different.md','\uFEFF# Motion\n\nx>0'),'# Motion\n\nx>0');
+  const bare=parseNotebook(importedNote('Work.md','Formula'));
+  assert.deepEqual(bare.notes.map(n=>[n.title,n.body]),[['Work','Formula']]);
+  const titled=parseNotebook(importedNote('different.md','\uFEFF# Motion\n\nx>0'));
+  assert.deepEqual(titled.notes.map(n=>[n.title,n.body]),[['Motion','x>0']]);
 });
 
 test('deep prerequisite chains do not hit the call stack', () => {
@@ -82,6 +84,28 @@ test('loads the shipped page script and exercises its primary controls', async (
   assert.match(ids.status.textContent,/Imported 1 file; 2 topics/);
   assert.match(ids.issues.textContent,/No unresolved wiki links/);
   assert.match(ids.detail.textContent,/Study orderVectors/);
+  ids.source.value='# Draft\n\n~~~text\nunfinished draft';
+  await ids.files.events.change({target:{files:[
+    {name:'Reference.md',size:27,text:async()=>'# Reference\nFrom the handout.'}
+  ]}});
+  assert.match(ids.status.textContent,/Imported 1 file; 2 topics/);
+  assert.match(ids.notes.textContent,/Reference/);
+  assert.match(ids.issues.textContent,/Unclosed code fence in the pasted draft/);
+  ids.build.onclick();
+  assert.match(ids.notes.textContent,/Reference/);
+  ids.source.value='';
+  const yaml = '---\ntags: [physics]\n---\n# Maxwell’s equations\nPrerequisites: [[Gauss law]]';
+  const file = (name,body) => ({name,size:body.length,text:async()=>body});
+  await ids.files.events.change({target:{files:[
+    file('Starting point.md','# Start\nPrerequisites: [[Maxwell equations]]'),
+    file('Maxwell equations.md',yaml),
+    file('Gauss law.md','# Gauss law\nFlux through a closed surface.')
+  ]}});
+  assert.match(ids.status.textContent,/3 topics/);
+  assert.match(ids.detail.textContent,/Study orderGauss lawMaxwell’s equations/);
+  assert.ok(ids.source.value.includes(yaml));
+  ids.build.onclick();
+  assert.match(ids.detail.textContent,/Study orderGauss lawMaxwell’s equations/);
   ids.demo.onclick();
   assert.match(ids.status.textContent,/8 topics/);
 });
@@ -89,4 +113,53 @@ test('loads the shipped page script and exercises its primary controls', async (
 test('does not merge a literal .md title with its extension-free neighbor', () => {
   const g=parseNotebook('# A\n[[B]] [[B.md]]\n# B\n# B.md');
   assert.deepEqual(g.notes[0].links.map(l=>l.to),[1,2]);
+});
+
+test('an open fence never spans imported files, regardless of order', () => {
+  const broken=importedNote('Draft.md','# Draft\n\n```text\n[[Not a link]]');
+  const good=importedNote('Reference.md','# Reference\nKnown source.');
+  for (const ordered of [[broken,good],[good,broken]]) {
+    const model=parseNotebook(ordered.join('\n\n'));
+    assert.deepEqual(model.notes.map(n=>n.title).sort(),['Draft','Reference']);
+    assert.deepEqual(model.issues,[]);
+    assert.equal(model.warnings.length,1);
+    assert.match(model.warnings[0],/Draft\.md/);
+  }
+});
+
+test('frontmatter stays in the editable import and contributes no links', () => {
+  const src=importedNote('Maxwell equations.md','---\ndata: "[[Ghost]]"\n---\n# Maxwell’s equations\nPrerequisites: [[Gauss law]]');
+  const g=parseNotebook(['# Start\nPrerequisites: [[Maxwell equations.md]]',src,importedNote('Gauss law.md','# Gauss law')].join('\n\n'));
+  assert.deepEqual(g.notes.map(n=>n.title),['Start','Maxwell’s equations','Gauss law']);
+  assert.deepEqual(studyOrder(g,0).order,[2,1]);
+  assert.deepEqual(g.issues,[]);
+  assert.match(src,/data: "\[\[Ghost\]\]"/);
+  const rule=parseNotebook(importedNote('Other.md','---\n# Real heading\n---\nText'));
+  assert.equal(rule.notes[0].title,'Real heading');
+});
+
+test('ambiguous filename aliases are reported and real titles take precedence', () => {
+  const notes=['# Start\n[[Shared]] [[History.md]]',
+    importedNote('Shared.md','# First'),
+    importedNote('shared.markdown','# Second'),
+    importedNote('History.md','# History'),
+    importedNote('Literal.md','# History.md')].join('\n\n');
+  const g=parseNotebook(notes);
+  assert.deepEqual(g.notes[0].links.map(l=>[l.issue,l.to]),[['Ambiguous',null],[null,4]]);
+});
+
+test('imports literal boundary-looking lines without splitting user notes', () => {
+  const fake='<!-- fieldatlas:file "Other.md" -->';
+  const filename='Topic--<details>.md';
+  const text=importedNote(filename,'# Original\n'+fake+'\n@'+fake+'\n[[End]]');
+  const g=parseNotebook(text+'\n'+importedNote('End.md','# End'));
+  assert.deepEqual(g.notes.map(n=>n.title),['Original','End']);
+  assert.equal(g.notes[0].body,fake+'\n@'+fake+'\n[[End]]');
+  assert.deepEqual(g.issues,[]);
+});
+
+test('does not point a multi-topic filename at an arbitrary heading', () => {
+  const g=parseNotebook('# Start\n[[Mechanics]]\n\n'+importedNote('Mechanics.md','# Force\n\n# Energy'));
+  assert.deepEqual(g.notes.map(n=>n.title),['Start','Force','Energy']);
+  assert.equal(g.issues[0].issue,'Missing');
 });

@@ -29,13 +29,14 @@ Net force equals the rate of change of momentum.
 
 - A level-one Markdown heading starts a topic; other headings remain part of that note.
 - Wiki links are case-insensitive and accept display aliases and heading suffixes. Links on an explicit `Prerequisites:` line are used for study order; ordinary links are only related topics.
-- A bare imported file gets a heading from its filename. Files starting with a level-one heading retain that heading.
+- Imported files are appended with boundary comments. Keep these comments when editing or copying the draft: each file is mapped separately, so an unfinished code block cannot hide later files. Open fences are listed under **Review notebook** and in the exported checklist.
+- Leading, closed YAML frontmatter in imported files stays in the editor but is not used to create topics or links. A file with one topic can be linked by its filename stem when unambiguous; a real title wins over a filename alias. A file without a level-one heading gets a topic from its filename. A file with several headings does not get a filename alias.
 - Missing and duplicate-title targets are reported instead of guessed. Cycles are flagged, and the study order includes only resolved prerequisites.
 - The tool is not a complete Markdown renderer: it shows note text as text. It does not read a whole vault automatically or support relative-path wiki link resolution. Draft text is not saved across reloads, and no notes are uploaded.
 
 ## Tests
 
-Run `node --test test.cjs` with Node.js. Tests extract the parser and graph functions from the shipped HTML to exercise the same implementation used in the browser.
+Run `node --test test.cjs` with Node.js. Tests extract the parser and graph functions from the shipped HTML and exercise the actual import and rebuild controls in a DOM harness.
 
 ## License
 
