@@ -31,7 +31,7 @@
 <label for="source">Markdown notebook</label>
 <textarea id="source" spellcheck="false" aria-describedby="source-help"></textarea>
 <div class="actions"><button id="build" class="primary" type="button">Build map</button><input class="file-input" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" multiple id="files"><label for="files" class="file">Import files</label><button id="demo" type="button">Reset demo</button></div>
-<p id="source-help" class="hint">Use a level-one heading (<code># Topic</code>) per note. Write <code>[[Topic]]</code> for a link. Put explicit requirements on a line beginning <code>Prerequisites:</code>. Imported files are appended to your draft. Keep their boundary comments when editing to preserve file names and separate code fences.</p>
+<p id="source-help" class="hint">Use a level-one heading (<code># Topic</code>) per note. Write <code>[[Topic]]</code> for a link. Put explicit requirements on a line beginning <code>Prerequisites:</code> or <code lang="zh-Hans">先修：</code>. Imported files are appended to your draft. Keep their boundary comments when editing to preserve file names and separate code fences.</p>
 <p role="status" id="status"></p>
 </section>
 <section class="panel"><div class="eyebrow">03 / Review queue</div><h2>Review notebook</h2><p class="hint">Import warnings and unresolved links, grouped by source note.</p><div id="issues"></div></section>
@@ -47,7 +47,7 @@
 </section>
 </div>
 </main>
-<footer class="footer small">No data leaves this page. Save a copy of your Markdown before reloading if you edited it here. FieldAtlas v0.1.1.</footer>
+<footer class="footer small">No data leaves this page. Save a copy of your Markdown before reloading if you edited it here. FieldAtlas v0.1.2.</footer>
 </div>
 <script>
 // CORE_START
@@ -125,7 +125,7 @@ function parseNotebook(text) {
       const source=entry.note || (noHeading ? notes[firstNote] : null);
       if (!source) continue;
       const {line}=entry;
-      const prerequisite=/^\s*(?:[-*+]\s+)?prerequisites\s*:/i.test(line);
+      const prerequisite=/^\s*(?:[-*+]\s+)?(?:prerequisites|先修(?:知识|知識)?)\s*[:：]/i.test(line);
       const content=line.replace(/(`+)(?!`)(.*?)\1(?!`)/g,'');
       for (const match of content.matchAll(/(?<![\\!])\[\[([^\[\]\n]+)\]\]/g)) {
         const target=match[1].split('|')[0].split('#')[0].trim();
@@ -170,7 +170,7 @@ function neighborhood(model, id) {
 }
 function studyOrder(model, id) {
   // Iterative depth-first postorder avoids overflowing the stack on large notebooks.
-  const order = [], state = new Map([[id,1]]), stack = [{id,index:0}];
+  const order = [], gaps = [], state = new Map([[id,1]]), stack = [{id,index:0}];
   let cycle = false;
   while (stack.length) {
     const top = stack[stack.length-1];
@@ -181,13 +181,17 @@ function studyOrder(model, id) {
       continue;
     }
     const link = links[top.index++];
-    if (!link.prerequisite || link.to === null) continue;
+    if (!link.prerequisite) continue;
+    if (link.to === null) {
+      gaps.push({from:top.id,target:link.target,issue:link.issue});
+      continue;
+    }
     if (state.get(link.to) === 1) cycle = true;
     else if (!state.has(link.to)) {
       state.set(link.to,1);stack.push({id:link.to,index:0});
     }
   }
-  return {order,cycle};
+  return {order,cycle,gaps};
 }
 function importedNote(name,text) {
   const header=fileMarker(name || 'Imported note');
@@ -351,6 +355,22 @@ function renderDetail(note,edges) {
     d.append(list);
     if (plan.order.length>200) d.append(node('p','Showing the first 200 steps. Export the checklist for all steps.','small'));
   } else d.append(node('p','No resolved prerequisite topics.','small'));
+  if (plan.gaps.length) {
+    const section=node('section');
+    section.setAttribute('aria-labelledby','study-gaps-title');
+    const heading=node('h3','Study path gaps ('+plan.gaps.length+')');
+    heading.id='study-gaps-title';
+    section.append(heading,node('p','This study path is incomplete. Resolve these references to see the full order.','small'));
+    const gaps=node('ul',undefined,'link-list');
+    for (const gap of plan.gaps.slice(0,50)) {
+      const row=node('li',undefined,'issue');
+      row.append(node('strong',gap.issue+': '),gap.target,' (from ',launchButton(gap.from),')');
+      gaps.append(row);
+    }
+    section.append(gaps);
+    if (plan.gaps.length>50) section.append(node('p','Showing 50 study path gaps. Export the checklist for all gaps.','small'));
+    d.append(section);
+  }
   const sections=[['Direct prerequisites',edges.before],['Related topics',edges.related],['Where this is referenced',edges.incoming.map(n=>({to:n.id}))]];
   for (const [heading,links] of sections) {
     if (!links.length) continue;
@@ -390,7 +410,7 @@ el('files').addEventListener('change',async(e)=>{
 });
 el('export').onclick=()=>{
   const md = ['# FieldAtlas study checklist','', 'Generated from the current map; draft edits are not included.','', '## Unresolved links',''];
-  const escape = text => text.replace(/[\\\[\]<>*`]/g,'\\$&');
+  const escape = text => text.replace(/[\\\[\]<>*`_~&|#!]/g,'\\$&');
   for(const x of model.issues) md.push('- [ ] '+x.issue+': '+escape(x.target)+' (from '+escape(topicLabel(x.from))+')');
   if(!model.issues.length) md.push('No unresolved links.');
   if(model.warnings.length) {
@@ -401,8 +421,13 @@ el('export').onclick=()=>{
     const plan=studyOrder(model,selected);
     md.push('','## Prerequisites for '+escape(topicLabel(selected)),'');
     if(plan.cycle) md.push('A prerequisite cycle was detected. The order below is not definitive.','');
+    if(plan.gaps.length) md.push('This study path is incomplete. Resolve the study path gaps below to see the full order.','');
     if(!plan.order.length) md.push('No resolved prerequisites.');
     for(const id of plan.order) md.push('- [ ] '+escape(topicLabel(id)));
+    if(plan.gaps.length) {
+      md.push('','### Study path gaps','');
+      for(const gap of plan.gaps) md.push('- [ ] '+gap.issue+': '+escape(gap.target)+' (from '+escape(topicLabel(gap.from))+')');
+    }
   }
   const url=URL.createObjectURL(new Blob([md.join('\n')+'\n'],{type:'text/markdown;charset=utf-8'}));
   const link=node('a');link.href=url;link.download='fieldatlas-study-checklist.md';document.body.append(link);link.click();link.remove();
