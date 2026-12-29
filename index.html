@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Map a Markdown notebook, see prerequisite paths, locate a cycle and find topics that depend on a concept. No uploads.">
 <title>FieldAtlas · Physics study mapper</title>
 <style>
 :root{--paper:#f5f3ea;--white:#fdfbf4;--ink:#172b2b;--sub:#4e625a;--line:#d3d9ca;--teal:#075744;--pale:#e5efe2;--rust:#803c2c;--ochre:#fae9d4;font-family:system-ui,sans-serif;color:var(--ink);background:var(--paper)}
@@ -31,7 +33,7 @@
 <label for="source">Markdown notebook</label>
 <textarea id="source" spellcheck="false" aria-describedby="source-help"></textarea>
 <div class="actions"><button id="build" class="primary" type="button">Build map</button><input class="file-input" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" multiple id="files"><label for="files" class="file">Import files</label><button id="demo" type="button">Reset demo</button></div>
-<p id="source-help" class="hint">Use a level-one heading (<code># Topic</code>) per note. Write <code>[[Topic]]</code> for a link. Put explicit requirements on a line beginning <code>Prerequisites:</code> or <code lang="zh-Hans">先修：</code>. Imported files are appended to your draft. Keep their boundary comments when editing to preserve file names and separate code fences.</p>
+<p id="source-help" class="hint">Use a level-one heading (<code># Topic</code>) per note. Write <code>[[Topic]]</code> for a link. Put explicit requirements on a line beginning <code>Prerequisites:</code> or <code lang="zh-Hans">先修：</code>. For Physics Notebook Atlas notes use <code>@needs Topic</code>, one title per line. Imported files are appended to your draft. Keep their boundary comments when editing to preserve file names and separate code fences.</p>
 <p role="status" id="status"></p>
 </section>
 <section class="panel"><div class="eyebrow">03 / Review queue</div><h2>Review notebook</h2><p class="hint">Import warnings and unresolved links, grouped by source note.</p><div id="issues"></div></section>
@@ -47,7 +49,7 @@
 </section>
 </div>
 </main>
-<footer class="footer small">No data leaves this page. Save a copy of your Markdown before reloading if you edited it here. FieldAtlas v0.1.2.</footer>
+<footer class="footer small">No data leaves this page. Save a copy of your Markdown before reloading if you edited it here. FieldAtlas.</footer>
 </div>
 <script>
 // CORE_START
@@ -82,6 +84,29 @@ function documentMetaEnd(lines) {
     if (/^(?:---|\.\.\.)[ \t]*$/.test(lines[i])) return i+1;
   }
   return 0;
+}
+// Pair matching runs of backticks in one pass over each line. Unmatched runs
+// remain visible, and text on opposite sides of code never becomes a link.
+function withoutInlineCode(line) {
+  const spans=[],last=new Map();
+  for (const m of line.matchAll(/\x60+/g)) {
+    const size=m[0].length;
+    if(last.has(size))spans[last.get(size)].close=spans.length;
+    last.set(size,spans.length);
+    spans.push({start:m.index,end:m.index+size,close:-1});
+  }
+  if(!spans.length)return line;
+  const pieces=[];
+  let next=0;
+  for(let i=0;i<spans.length;i++){
+    const span=spans[i];
+    if(span.close<0)continue;
+    pieces.push(line.slice(next,span.start),'[]');
+    next=spans[span.close].end;
+    i=span.close;
+  }
+  pieces.push(line.slice(next));
+  return pieces.join('');
 }
 function parseNotebook(text) {
   const notes = [], warnings = [], byAlias = new Map();
@@ -125,8 +150,13 @@ function parseNotebook(text) {
       const source=entry.note || (noHeading ? notes[firstNote] : null);
       if (!source) continue;
       const {line}=entry;
-      const prerequisite=/^\s*(?:[-*+]\s+)?(?:prerequisites|先修(?:知识|知識)?)\s*[:：]/i.test(line);
-      const content=line.replace(/(`+)(?!`)(.*?)\1(?!`)/g,'');
+      const needs=line.match(/^ {0,3}@needs[ \t]+(\S.*)$/);
+      if(needs&&!needs[1].startsWith('[[')){
+        source.links.push({target:needs[1].trim(),prerequisite:true});
+        continue;
+      }
+      const prerequisite=Boolean(needs)||/^\s*(?:[-*+]\s+)?(?:prerequisites|先修(?:知识|知識)?)\s*[:：]/i.test(line);
+      const content=withoutInlineCode(line);
       for (const match of content.matchAll(/(?<![\\!])\[\[([^\[\]\n]+)\]\]/g)) {
         const target=match[1].split('|')[0].split('#')[0].trim();
         if (target) source.links.push({target,prerequisite});
@@ -168,7 +198,7 @@ function neighborhood(model, id) {
     incoming:model.notes.filter(n => n.id !== id && n.links.some(link=>link.to===id))
   };
 }
-function studyOrder(model, id) {
+function studyOrder(model, id, witness=null) {
   // Iterative depth-first postorder avoids overflowing the stack on large notebooks.
   const order = [], gaps = [], state = new Map([[id,1]]), stack = [{id,index:0}];
   let cycle = false;
@@ -186,12 +216,36 @@ function studyOrder(model, id) {
       gaps.push({from:top.id,target:link.target,issue:link.issue});
       continue;
     }
-    if (state.get(link.to) === 1) cycle = true;
+    if (state.get(link.to) === 1) {
+      if(!cycle && witness){
+        const start=stack.findIndex(item=>item.id===link.to);
+        for(let i=start;i<stack.length;i++)witness.push(stack[i].id);
+        witness.push(link.to);
+      }
+      cycle=true;
+    }
     else if (!state.has(link.to)) {
       state.set(link.to,1);stack.push({id:link.to,index:0});
     }
   }
   return {order,cycle,gaps};
+}
+// Reverse only confirmed prerequisite edges, with a shortest route through
+// each diamond and no self-inclusion when the graph contains a cycle.
+function dependents(model, id){
+  const reverse=model.notes.map(()=>[]);
+  for(const note of model.notes)for(const link of note.links)
+    if(link.prerequisite && link.to!==null)reverse[link.to].push(note.id);
+  const queue=[{id,depth:0}],seen=new Set([id]);
+  for(let next=0;next<queue.length;next++){
+    const current=queue[next];
+    for(const target of reverse[current.id]){
+      if(seen.has(target))continue;
+      seen.add(target);
+      queue.push({id:target,depth:current.depth+1,via:current.id});
+    }
+  }
+  return queue.slice(1);
 }
 function importedNote(name,text) {
   const header=fileMarker(name || 'Imported note');
@@ -346,9 +400,13 @@ function renderDetail(note,edges) {
   title.id='topic-title';title.tabIndex=-1;
   d.replaceChildren(title,node('div',edges.incoming.length+' incoming topic'+(edges.incoming.length===1?'':'s'),'note-meta'));
   d.append(node('div',note.body||'This topic has no note text yet.','text'));
-  const plan=studyOrder(model,note.id);
+  const loop=[],plan=studyOrder(model,note.id,loop);
   d.append(node('h3','Study order'));
-  if (plan.cycle) d.append(node('p','There is a cycle in the prerequisite graph. This order is not definitive.','small'));
+  if (plan.cycle) {
+    const description=loop.slice(0,24).map(topicLabel).join(' → ');
+    d.append(node('p','There is a cycle in the prerequisite graph. Check this chain before using the order.','small'));
+    d.append(node('p',description+(loop.length>24?' … Export the checklist for the full cycle.':''),'issue'));
+  }
   if (plan.order.length) {
     const list=node('ol',undefined,'path');
     for (const id of plan.order.slice(0,200)) {const li=node('li');li.append(launchButton(id));list.append(li);}
@@ -371,6 +429,22 @@ function renderDetail(note,edges) {
     if (plan.gaps.length>50) section.append(node('p','Showing 50 study path gaps. Export the checklist for all gaps.','small'));
     d.append(section);
   }
+  const affected=dependents(model,note.id);
+  if(affected.length){
+    const section=node('details');
+    section.append(node('summary','Topics that depend on this ('+affected.length+')'));
+    section.append(node('p','Shortest number of prerequisite links from this topic. Related links and unresolved names are excluded.','small'));
+    const ul=node('ul',undefined,'link-list');
+    for(const item of affected.slice(0,100)){
+      const li=node('li');
+      li.append(node('strong',item.depth+(item.depth===1?' step · ':' steps · ')),launchButton(item.id));
+      if(item.depth>1)li.append(' via ',launchButton(item.via));
+      ul.append(li);
+    }
+    section.append(ul);
+    if(affected.length>100)section.append(node('p','Showing 100 topics. The checklist includes all dependents.','small'));
+    d.append(section);
+  }
   const sections=[['Direct prerequisites',edges.before],['Related topics',edges.related],['Where this is referenced',edges.incoming.map(n=>({to:n.id}))]];
   for (const [heading,links] of sections) {
     if (!links.length) continue;
@@ -382,7 +456,9 @@ function renderDetail(note,edges) {
     d.append(details);
   }
 }
+let importVersion=0;
 function build(preferred) {
+  importVersion++;
   if (el('source').value.length>1000000) {
     el('status').textContent='The notebook is over the 1,000,000-character limit. The current map is unchanged.';return;
   }
@@ -393,24 +469,32 @@ function build(preferred) {
   el('status').textContent=model.notes.length ? 'Map updated. '+model.notes.length+' topics.' : 'No notes to map yet.';
 }
 el('build').onclick=()=>build(model.notes[selected]?.title);
-el('source').addEventListener('input',()=>{el('status').textContent='Draft changed. Choose Build map to apply it.';});
+el('source').addEventListener('input',()=>{importVersion++;el('status').textContent='Draft changed. Choose Build map to apply it.';});
 el('search').addEventListener('input',render);
 el('demo').onclick=()=>{el('source').value=demo;el('search').value='';build(demoTitle);};
 el('files').addEventListener('change',async(e)=>{
   const files=[...e.target.files];e.target.value='';
   if (!files.length) return;
+  const ticket=++importVersion;
+  if(files.length>256){el('status').textContent='Import up to 256 notes at once.';return;}
   if (files.reduce((n,f)=>n+f.size,0)>2000000) {el('status').textContent='That batch exceeds the 2 MB import limit.';return;}
   try {
-    const incoming=(await Promise.all(files.map(async f=>importedNote(f.name,await f.text())))).join('\n\n');
+    const incoming=(await Promise.all(files.map(async f=>{
+      const text=typeof f.arrayBuffer==='function'
+        ? new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer()) : await f.text();
+      if(text.includes('\0'))throw Error('NUL');
+      return importedNote(f.name,text);
+    }))).join('\n\n');
+    if(ticket!==importVersion)return;
     const prior=el('source').value, updated=(prior?prior+'\n\n':'')+incoming;
     if (updated.length>1000000) {el('status').textContent='Import would exceed the notebook limit. Nothing was appended.';return;}
     el('source').value=updated;build(model.notes[selected]?.title);
     el('status').textContent='Imported '+files.length+' file'+(files.length===1?'':'s')+'; '+model.notes.length+' topics.';
-  } catch { el('status').textContent='One or more files could not be read. Try again with a Markdown file.'; }
+  } catch { if(ticket===importVersion)el('status').textContent='One or more files could not be read. Use UTF-8 Markdown and try again.'; }
 });
 el('export').onclick=()=>{
   const md = ['# FieldAtlas study checklist','', 'Generated from the current map; draft edits are not included.','', '## Unresolved links',''];
-  const escape = text => text.replace(/[\\\[\]<>*`_~&|#!]/g,'\\$&');
+  const escape = text => text.replace(/[\r\n\u2028\u2029]/g,' ').replace(/[\\\[\]<>*`_~&|#!]/g,'\\$&');
   for(const x of model.issues) md.push('- [ ] '+x.issue+': '+escape(x.target)+' (from '+escape(topicLabel(x.from))+')');
   if(!model.issues.length) md.push('No unresolved links.');
   if(model.warnings.length) {
@@ -418,15 +502,21 @@ el('export').onclick=()=>{
     for(const warning of model.warnings) md.push('- '+escape(warning));
   }
   if(model.notes[selected]) {
-    const plan=studyOrder(model,selected);
+    const loop=[],plan=studyOrder(model,selected,loop);
     md.push('','## Prerequisites for '+escape(topicLabel(selected)),'');
-    if(plan.cycle) md.push('A prerequisite cycle was detected. The order below is not definitive.','');
+    if(plan.cycle)md.push('A prerequisite cycle was detected. Verify the following chain.','',
+      loop.map(id=>escape(topicLabel(id))).join(' → '),'');
     if(plan.gaps.length) md.push('This study path is incomplete. Resolve the study path gaps below to see the full order.','');
     if(!plan.order.length) md.push('No resolved prerequisites.');
     for(const id of plan.order) md.push('- [ ] '+escape(topicLabel(id)));
     if(plan.gaps.length) {
       md.push('','### Study path gaps','');
       for(const gap of plan.gaps) md.push('- [ ] '+gap.issue+': '+escape(gap.target)+' (from '+escape(topicLabel(gap.from))+')');
+    }
+    const affected=dependents(model,selected);
+    if(affected.length){
+      md.push('','## Topics that depend on '+escape(topicLabel(selected)),'');
+      for(const item of affected)md.push('- '+item.depth+(item.depth===1?' step · ':' steps · ')+escape(topicLabel(item.id)));
     }
   }
   const url=URL.createObjectURL(new Blob([md.join('\n')+'\n'],{type:'text/markdown;charset=utf-8'}));

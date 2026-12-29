@@ -2,6 +2,10 @@
 
 This lesson connects the [FieldAtlas study map](../../README.md) to a numerical experiment using [Phase Loom](https://github.com/DamienHarry/phase-loom). Phase Loom computes the trajectories; this lesson validates and analyzes its CSV exports. No new solver is bundled.
 
+## Preview it in the browser
+
+Choose **Try the 32-step lesson** in [Phase Loom](https://damienharry.github.io/phase-loom/). The live comparison table shows the quarter-period, final and peak ratios. Move to **End** to see why final-sample error can be misleading. For the independent check below, choose **Export trajectory CSV** for each resolution. The separate comparison CSV is an analysis table with a different schema.
+
 ## Model and error metric
 
 Set mass and spring constant to 1, with initial position 1 and velocity 0. The equations are x'=v and v'=-x, so the analytic trajectory is x(t)=cos(t), v(t)=-sin(t), with energy E=(x²+v²)/2=0.5. All variables use the simulator's normalized units. Here the state error at a time is the Euclidean norm of the position and velocity errors; energy drift is a separate quantity.

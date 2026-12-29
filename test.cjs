@@ -5,8 +5,8 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const html = fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
 const core = html.split('// CORE_START\n')[1].split('// CORE_END')[0];
-const {parseNotebook,neighborhood,studyOrder,importedNote} =
-  new Function(core+'\nreturn {parseNotebook,neighborhood,studyOrder,importedNote};')();
+const {parseNotebook,neighborhood,studyOrder,importedNote,dependents,withoutInlineCode} =
+  new Function(core+'\nreturn {parseNotebook,neighborhood,studyOrder,importedNote,dependents,withoutInlineCode};')();
 
 test('resolves normalized names, aliases, anchors and .md with suffixes', () => {
   const graph = parseNotebook('# 波 动\n[[ ＦＯＲＣＥ |unit test]] [[force.md#terms]]\n# Force\nF=ma');
@@ -72,7 +72,7 @@ function pageHarness() {
   const ids=Object.fromEntries(['source','search','status','stats','map','issues','detail','notes','build','demo','files','export'].map(id=>[id,new Element(id)]));
   const document={getElementById:id=>ids[id]||null,createElement:tag=>new Element(tag),body:new Element('body')};
   const URL={createObjectURL(blob) {downloaded=blob;return 'blob:test';},revokeObjectURL() {}};
-  require('node:vm').runInNewContext(html.split('<script>')[1].split('</script>')[0],{document,window:{addEventListener(){}},URL,Blob,setTimeout() {}});
+  require('node:vm').runInNewContext(html.split('<script>')[1].split('</script>')[0],{document,window:{addEventListener(){}},URL,Blob,TextDecoder,setTimeout() {}});
   return {ids, async exportChecklist() {ids.export.onclick();return downloaded.text();}};
 }
 
@@ -247,4 +247,76 @@ test('path gap detail is bounded while export retains every gap and escapes user
   assert.ok(path.includes(String.raw`Missing: \<svg\>\&\_\* (from 起点\_\<b\>)`));
   assert.match(path,/Missing: 缺项 52/);
   assert.equal(path.match(/- \[ \] Missing:/g).length,54);
+});
+
+test('the plain @needs directive accepts full names from Physics Notebook Atlas', () => {
+  const g=parseNotebook('# 双缝干涉\n@needs 光程差 Δ\n@needs [[光程差 Δ|alias]] [[相干]]\n[[Extra]]\n# 光程差 Δ\n@needs 相干\n# 相干\n# Extra');
+  assert.deepEqual(studyOrder(g,0),{order:[2,1],cycle:false,gaps:[]});
+  assert.deepEqual(dependents(g,2),[{id:0,depth:1,via:2},{id:1,depth:1,via:2}]);
+  assert.deepEqual(dependents(g,3),[]);
+  assert.deepEqual(dependents(parseNotebook('# A\n@needs B\n# B\n# B'),1),[]);
+});
+
+test('matching backtick runs cannot fabricate a wiki link across code', () => {
+  const q=String.fromCharCode(96);
+  const body=['['+q+'x'+q+'[Bad]]',q.repeat(2)+'[[Bad]]'+q+'abc'+q.repeat(2),
+    'x '+q+'unclosed [[Good]]'].join('\n');
+  assert.deepEqual(parseNotebook('# A\n'+body).issues.map(x=>x.target),['Good']);
+  assert.equal(withoutInlineCode((' x '+q+'a'+q).repeat(30000)).length,150000);
+});
+
+test('the first cycle witness closes on the repeated node and omits the lead-in', async () => {
+  const value='# Start\n@needs A\n# A\n@needs B\n# B\n@needs A\n# Later\n@needs Start';
+  const g=parseNotebook(value), chain=[];
+  assert.equal(studyOrder(g,0,chain).cycle,true);
+  assert.deepEqual(chain,[1,2,1]);
+  assert.deepEqual(dependents(g,1),[
+    {id:0,depth:1,via:1},{id:2,depth:1,via:1},{id:3,depth:2,via:0}]);
+  const {ids,exportChecklist}=pageHarness();ids.source.value=value;ids.build.onclick();
+  assert.match(ids.detail.textContent,/A → B → A/);
+  assert.match(await exportChecklist(),/A → B → A[\s\S]*Topics that depend on Start\n\n- 1 step · Later/);
+});
+
+test('reverse paths and cycle traces agree with all-pairs distances on 120 graphs', () => {
+  let seed=1987;
+  const rng=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+  for(let t=0;t<120;t++){
+    const n=1+Math.floor(rng()*13);
+    const edges=Array.from({length:n},()=>Array.from({length:n},()=>rng()<.16));
+    const d=edges.map((row,i)=>row.map((v,j)=>i===j?0:v?1:Infinity));
+    for(let k=0;k<n;k++)for(let i=0;i<n;i++)for(let j=0;j<n;j++)d[i][j]=Math.min(d[i][j],d[i][k]+d[k][j]);
+    const g=parseNotebook(edges.map((row,i)=>'# T'+i+'\n'+row.map((v,j)=>v?'@needs T'+j:'[[T'+j+']]').join('\n')).join('\n'));
+    for(let i=0;i<n;i++){
+      const paths=dependents(g,i), chain=[], plan=studyOrder(g,i,chain);
+      assert.deepEqual(paths.map(x=>[x.id,x.depth]).sort((a,b)=>a[0]-b[0]),
+        d.map((row,j)=>[j,row[i]]).filter(([j,c])=>i!==j&&isFinite(c)));
+      for(const path of paths)assert.ok(edges[path.id][path.via]&&d[path.via][i]===path.depth-1);
+      const cycle=edges.some((row,u)=>isFinite(d[i][u])&&row.some((v,j)=>v&&isFinite(d[j][u])));
+      assert.equal(plan.cycle,cycle);
+      if(cycle){
+        assert.ok(chain.length>=2&&chain[0]===chain.at(-1));
+        for(let k=1;k<chain.length;k++)assert.ok(edges[chain[k-1]][chain[k]]);
+      }else assert.deepEqual(chain,[]);
+    }
+  }
+});
+
+test('a pending import cannot overwrite new edits or newer files', async () => {
+  const {ids}=pageHarness();
+  let done;
+  const receive=files=>ids.files.events.change({target:{files}});
+  const stale=()=>receive([{name:'Old.md',size:4,text:()=>new Promise(resolve=>{done=resolve;})}]);
+  const pending=stale();
+  ids.source.value='# Keep';ids.source.events.input();
+  done('# Old');await pending;
+  assert.equal(ids.source.value,'# Keep');
+  const late=stale();
+  await receive([{name:'New.md',size:3,text:async()=>'New'}]);
+  done('# Old');await late;
+  assert.match(ids.source.value,/New/);assert.doesNotMatch(ids.source.value,/Old/);
+  const before=ids.source.value;
+  await receive(Array(257).fill({size:0}));assert.match(ids.status.textContent,/256/);
+  await receive([{size:2,name:'bad.md',arrayBuffer:async()=>Uint8Array.from([255,255])}]);
+  assert.match(ids.status.textContent,/UTF-8/);
+  assert.equal(ids.source.value,before);
 });
