@@ -3,6 +3,7 @@
 **Find the gap before it interrupts your study session.**
 
 FieldAtlas is a local-first concept map for physics notes. Select a topic to see its immediate connections, trace explicitly marked prerequisites in study order, and export a checklist of unresolved notes. The selected study path shows which missing or ambiguous requirements block that topic, even when those requirements are several notes away. No cloud service, install, account, dependencies, or build step.
+[Try the sample notebook](https://damienharry.github.io/DamienHarry/demos/fieldatlas/)
 
 ## Try it
 
