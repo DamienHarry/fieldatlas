@@ -19,11 +19,13 @@ Set mass and spring constant to 1, with initial position 1 and velocity 0. The e
 
 Each coarse/fine pair has 97 and 193 states, including the common initial state. The script checks sample count, the time grid, and consistency of the energy column with x and v. The output reports the ratio (error with 32 steps)/(error with 64 steps) at t=π/2, at t=6π, and using the maximum over each sampled trajectory. A null ratio means that the fine result has exactly zero error at that metric.
 
-| Integrator | Quarter-period ratio | Final three-period ratio | Sampled peak ratio |
-| :-- | --: | --: | --: |
-| Explicit Euler | 2.061 | 3.420 | 3.420 |
-| Symplectic Euler | 2.034 | 4.047 | 2.256 |
-| Velocity Verlet | 4.010 | 3.998 | 4.004 |
+| Integrator | Error ratio at a quarter period → three periods | Peak ratio |
+| --- | ---: | ---: |
+| Explicit Euler | 2.061 → 3.420 | 3.420 |
+| Symplectic Euler | 2.034 → 4.047 | 2.256 |
+| Velocity Verlet | 4.010 → 3.998 | 4.004 |
+
+The last column compares the peak errors over all sampled times.
 
 A factor of 2 or 4 is consistent with first- or second-order error, respectively, **when the leading term is visible and the step sizes are small enough**. At this particular whole-period endpoint, symplectic Euler looks second order even though it is first order in general. At the quarter period, that misleading agreement disappears. Two grid resolutions do not prove the order of a method: repeat at finer grids and inspect an off-period point or trajectory-wide error. Neither of those replaces an independent check of energy drift.
 
