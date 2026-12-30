@@ -9,7 +9,7 @@ function insert(source,token,data) {
 }
 const demos={en:read('examples/labs.md'),zh:read('examples/labs-zh.md')};
 const js=insert(read('src/route.js'),'__DEMO_TEXT__',JSON.stringify(demos).replace(/</g,'\\u003c'));
-const core=read('src/core.cjs')+read('src/routes.cjs');
+const core=read('src/core.cjs')+read('src/routes.cjs')+read('src/segments.cjs');
 if (/<\/script/i.test(core+js)) throw Error('Invalid script boundary');
 let page=read('src/page.html');
 for (const [key,data] of Object.entries({CORE:core,STYLE:read('src/route.css'),ROUTE:read('src/route.html'),ROUTE_UI:js})) {

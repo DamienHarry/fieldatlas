@@ -5,24 +5,33 @@ const {basename}=require('node:path');
 const {parseNotebook,importedNote,canonical}=require('./src/core.cjs');
 const {plan,checklist}=require('./src/routes.cjs');
 
+const segments=require('./src/segments.cjs');
 const help=[
   'node route.cjs FILE.md [OTHER.md ...] --goal TITLE [--goal TITLE ...]',
   '  [--known TITLE] [--avoid TITLE] [--budget MINUTES] [--markdown]',
+  '  [--windows 14,13,16,10 [--move MAX_MINUTES] [--by GOAL WINDOW]]',
+  'Windows are in order. Topics stay whole. --by uses 1-based window numbers.',
+  'Set --move to allow shifting unused minutes between windows, without adding time.',
   'Default JSON uses zero-based topic IDs in document order.',
   'Markdown includes titles. Use literal heading titles for options.',
-  'Exit 0 fits, 1 blocked or over budget, 2 input or search limit.'
+  'Exit 0 fits, 1 blocked or needs extra minutes, 2 invalid input or search limit.'
 ].join('\n');
 
 function run(args) {
   if (args.length===1 && args[0]==='--help') {console.log(help); return 0;}
   const files=[], byName={goals:[],known:[],avoid:[]};
   const multi=new Map([['--goal','goals'],['--known','known'],['--avoid','avoid']]);
-  let budget=null,markdown=false;
+  let budget=null,markdown=false,windows=null,move=null;
+  const due=[];
   for (let i=0;i<args.length;i++) {
     const flag=args[i];
     if (!flag.startsWith('-')) files.push(flag);
     else if (multi.has(flag)&&args[i+1]) byName[multi.get(flag)].push(args[++i]);
     else if (flag==='--budget'&&budget===null&&/^(?:0|[1-9]\d{0,7})$/.test(args[i+1])) budget=Number(args[++i]);
+    else if (flag==='--windows'&&windows===null&&/^(?:0|[1-9]\d{0,3})(?:,(?:0|[1-9]\d{0,3})){0,15}$/.test(args[i+1]))
+      windows=args[++i].split(',').map(Number);
+    else if (flag==='--move'&&move===null&&/^(?:0|[1-9]\d{0,4})$/.test(args[i+1]))move=Number(args[++i]);
+    else if (flag==='--by'&&args[i+1]&&/^[1-9]\d?$/.test(args[i+2]))due.push([args[++i],Number(args[++i])]);
     else if (flag==='--markdown'&&!markdown) markdown=true;
     else throw Error();
   }
@@ -45,13 +54,28 @@ function run(args) {
       return match[0];
     });
   }
-  const result=plan(model,options);
+  if (!windows && (move!==null||due.length)) throw Error();
+  if (windows) {
+    options.windows=windows;
+    options.move=move??0;
+    options.due=due.map(([name,end])=>{
+      const match=model.byTitle.get(canonical(name));
+      if(match?.length!==1)throw Error();
+      return [match[0],end];
+    });
+  }
+  const result=windows?segments.plan(model,options):plan(model,options);
   if (result.status!=='ok') {
     // A blocked certificate can contain unresolved note names.
     const safe=JSON.stringify(result,(key,value)=>key==='target'?undefined:value,null,2);
     if (markdown) console.error(safe);
     else console.log(safe);
     return result.status==='blocked'?1:2;
+  }
+  if (windows) {
+    if (markdown) process.stdout.write(segments.checklist(model,result));
+    else console.log(JSON.stringify(result,null,2));
+    return result.fits?0:1;
   }
   if (markdown) process.stdout.write(checklist(model,result));
   else console.log(JSON.stringify(result,null,2));

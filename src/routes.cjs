@@ -260,6 +260,6 @@ const StudyRoutes = (() => {
       tr(' min',' 分钟')+(row.goal?tr(' · goal',' · 目标'):''));
     return lines.join('\n')+'\n';
   }
-  return {plan,steps,roster,checklist,LIMIT};
+  return {plan,prepare,steps,roster,checklist,LIMIT};
 })();
 if (typeof module!=='undefined' && module.exports) module.exports=StudyRoutes;
