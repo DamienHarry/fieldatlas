@@ -213,7 +213,7 @@ test("Compare every point with all assignments in small notebooks", () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return Math.floor((seed / 4294967296) * n);
   };
-  for (let trial = 0; trial < 300; trial++) {
+  for (let trial = 0; trial < 650; trial++) {
     const n = 2 + rand(5),
       ids = Array.from({ length: n }, (_, i) => i);
     const windows = Array.from({ length: 1 + rand(4) }, () => rand(18));
@@ -237,7 +237,8 @@ test("Compare every point with all assignments in small notebooks", () => {
     const minutes = ids.map(() => 1 + rand(12)),
       budget = rand(2) ? null : rand(30);
     const model = parseNotebook(source);
-    const result = S.plan(model, { goals, windows, known, avoid, minutes, due, budget });
+    const locked = trial < 300 ? [] : windows.flatMap((_, i) => (rand(2) ? [i + 1] : []));
+    const result = S.plan(model, { goals, windows, known, avoid, minutes, due, budget, locked });
     // This reference solver assigns notes to complete windows first. Within
     // each window it repeatedly takes every available prerequisite.
     const row = ids.map(() => 0),
@@ -265,6 +266,7 @@ test("Compare every point with all assignments in small notebooks", () => {
       }
       const seen = new Set(known);
       let total = 0,
+        spare = 0,
         deficit = 0;
       for (let s = 1; s <= windows.length; s++) {
         let load = 0,
@@ -278,19 +280,27 @@ test("Compare every point with all assignments in small notebooks", () => {
           }
           more = more.filter((i) => !seen.has(i));
         }
+        if (locked.includes(s) && load > windows[s - 1]) return;
+        if (!locked.includes(s)) spare += Math.max(0, windows[s - 1] - load);
         total += load;
         deficit += Math.max(0, load - windows[s - 1]);
       }
-      costs.set(total, Math.min(deficit, costs.get(total) ?? Infinity));
+      const triple = [total, deficit, Math.max(0, deficit - spare)];
+      costs.set(triple.join(","), triple);
     }
     generate(0);
     if (!costs.size) {
       assert.equal(result.status, "blocked");
       continue;
     }
-    const all = [...costs].sort(([a], [b]) => a - b);
-    const efficient = all.filter(([_, d], i) => all.slice(0, i).every(([, v]) => d < v));
-    assert.deepEqual(pairs(result), efficient);
+    const all = [...costs.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+    const efficient = all.filter(
+      (point) => !all.some((other) => other !== point && other.every((v, i) => v <= point[i])),
+    );
+    assert.deepEqual(
+      result.frontier.map((p) => [p.total, p.deficit, p.shortage]),
+      efficient,
+    );
     for (const p of result.frontier) {
       const seen = new Set(known);
       for (const [s, items] of p.blocks.entries()) {
@@ -307,16 +317,16 @@ test("Compare every point with all assignments in small notebooks", () => {
       assert(goals.every((i) => seen.has(i)));
     }
     for (const limit of [0, 1, 3, 14, 60]) {
-      const selected = S.choose(result, limit),
-        capacity = windows.reduce((a, b) => a + b, 0);
-      const choices = all.map(([t, d]) => {
-        const moved = Math.min(d, limit, capacity - t + d);
+      const selected = S.choose(result, limit);
+      const choices = all.map(([t, d, shortage]) => {
+        const moved = Math.min(d, limit, d - shortage);
         return [budget === null ? 0 : Math.max(0, t - budget), d - moved, t, moved];
       });
       choices.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]);
       assert.deepEqual([selected.over, selected.added, selected.total, selected.moved], choices[0]);
       const adjusted = windows.slice();
       for (const { from, to, minutes } of selected.transfer) {
+        assert(!locked.includes(from) && !locked.includes(to));
         adjusted[from - 1] -= minutes;
         adjusted[to - 1] += minutes;
       }
@@ -325,6 +335,7 @@ test("Compare every point with all assignments in small notebooks", () => {
         selected.adjusted,
       );
       assert(selected.adjusted.every((v, i) => v >= selected.frontier[selected.index].used[i]));
+      for (const i of locked) assert.equal(selected.adjusted[i - 1], windows[i - 1]);
     }
   }
 });
@@ -392,4 +403,56 @@ test("Bad dates and out-of-range calendar imports never silently use a default",
     code: "span",
   });
   assert.throws(() => S.roster({ slots: [0] }, [0], "2028-01-01"), { code: "completed" });
+});
+
+test("A protected second break raises the transfer threshold from one to six", () => {
+  const model = labs("");
+  const draft = compare(model, { locked: [2], move: 1 });
+  assert.deepEqual(best(draft), [48, 0, 0, true]);
+  assert.deepEqual(pairs(draft), [
+    [38, 6],
+    [48, 0],
+  ]);
+  assert.deepEqual(best(S.choose(draft, 5)), [48, 0, 0, true]);
+  const ok = S.choose(draft, 6);
+  assert.deepEqual(best(ok), [38, 6, 0, true]);
+  assert.equal(ok.adjusted[1], 13);
+  assert.ok(ok.transfer.every((t) => t.from !== 2 && t.to !== 2));
+  assert.match(S.checklist(model, ok), /Window 2 · 13 → 13 min · locked/);
+  const args = ["--windows", "14,13,16,10", "--move", "6", "--lock", "2"];
+  assert.deepEqual(JSON.parse(cli(...args).stdout), ok);
+  assert.deepEqual(JSON.parse(cli(...args, "--lock", "1").stdout).locked, [1, 2]);
+  assert.equal(cli(...args, "--lock", "2").status, 2);
+  assert.equal(cli("--lock", "1").status, 2);
+  for (const locked of [[0], [1.5], [5], [1, 1], Array(1), [null], {}, null])
+    assert.deepEqual(compare(model, { locked }), { status: "invalid", code: "locked" });
+});
+test("At equal duration a larger gap may be the only repair made entirely of moves", () => {
+  // 15+3+10. Either let the last window grow by one and waste 7 locked
+  // minutes, or move 3 minutes into the first window and fill the middle one.
+  const model = parseNotebook(
+    "# Start\n@minutes 15\n# Practice\n@minutes 3\n@needs Start\n# Quiz\n@minutes 10\n@needs Practice",
+  );
+  const r = S.plan(model, { goals: [2], windows: [15, 10, 9], locked: [2] });
+  assert.deepEqual(
+    r.frontier.map((p) => [p.total, p.deficit, p.shortage]),
+    [
+      [28, 1, 1],
+      [28, 3, 0],
+    ],
+  );
+  assert.deepEqual(best(r), [28, 0, 1, false]);
+  assert.deepEqual(best(S.choose(r, 2)), [28, 0, 1, false]);
+  assert.deepEqual(best(S.choose(r, 3)), [28, 3, 0, true]);
+  assert.deepEqual(S.choose(r, 3).adjusted, [18, 10, 6]);
+  assert.deepEqual(S.plan(model, { goals: [2], windows: [15, 10, 9], locked: [3, 2, 1] }), {
+    status: "blocked",
+    code: "fixed",
+  });
+  assert.deepEqual(best(S.plan(model, { goals: [2], windows: [15, 10, 10], locked: [3, 2, 1] })), [
+    28,
+    0,
+    0,
+    true,
+  ]);
 });

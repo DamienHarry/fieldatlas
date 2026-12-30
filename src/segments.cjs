@@ -18,7 +18,7 @@ const StudySegments = ((Routes) => {
 
   function setup(model, options) {
     const graph = Routes.prepare(model, options);
-    const { windows, due = [], move = 0 } = options;
+    const { windows, due = [], move = 0, locked = [] } = options;
     if (
       !Array.isArray(windows) ||
       !windows.length ||
@@ -27,6 +27,13 @@ const StudySegments = ((Routes) => {
     )
       stop("windows");
     if (!integer(move, LIMIT.day * LIMIT.windows)) stop("move");
+    if (
+      !Array.isArray(locked) ||
+      locked.length > windows.length ||
+      !Array.from(locked).every((i) => integer(i, windows.length) && i > 0) ||
+      new Set(locked).size !== locked.length
+    )
+      stop("locked");
     if (!Array.isArray(due) || due.length > options.goals.length) stop("due");
     const deadlines = new Map();
     for (const pair of due) {
@@ -68,6 +75,7 @@ const StudySegments = ((Routes) => {
       required,
       windows: [...windows],
       capacity: sum(windows),
+      locked: [...locked].sort((a, b) => a - b),
       budget,
       due: [...deadlines].sort(([a], [b]) => a - b),
       move,
@@ -75,36 +83,48 @@ const StudySegments = ((Routes) => {
   }
 
   // For identical completed sets in the same window, a smaller load leaves
-  // more room for every continuation. Keep only labels that offer a lower
-  // deficit or a smaller load. The deficit includes the current window.
+  // more room for every continuation. A smaller deficit needs no more
+  // transfers, and less study in flexible windows needs no more new time.
+  // Remember both. Spare time in a locked window cannot pay another bill.
   function search(graph) {
     const { windows, rows, goalMask, required } = graph;
+    const flexible = windows.map((_, i) => !graph.locked.includes(i + 1));
+    const movableCapacity = sum(windows.filter((_, i) => flexible[i]));
     let labels = 0,
       work = 0;
     function charge(n = 1) {
       if ((work += n) > LIMIT.work) stop("complexity");
     }
     const done = new Map();
-    function put(layer, mask, i, load, total, deficit, tail) {
+    function put(layer, mask, i, load, total, deficit, flex, tail) {
       charge();
       if ((mask & goalMask) === goalMask) {
-        if (!done.has(total) || done.get(total).deficit > deficit)
-          done.set(total, { total, deficit, tail });
+        // At equal study time, a larger deficit may still need fewer extra
+        // minutes if more of the work fits inside the fixed windows.
+        const shortage = Math.max(0, flex - movableCapacity);
+        const list = done.get(total) || [];
+        charge(list.length * 2);
+        if (list.some((p) => p.deficit <= deficit && p.shortage <= shortage)) return;
+        const best = list.filter((p) => p.deficit < deficit || p.shortage < shortage);
+        best.push({ total, deficit, shortage, tail });
+        done.set(total, best);
         return;
       }
       if (!layer.has(mask)) layer.set(mask, new Array(windows.length));
       const bins = layer.get(mask);
       const candidates = bins[i] || (bins[i] = []);
       charge(candidates.length * 2);
-      for (const p of candidates) if (p.load <= load && p.deficit <= deficit) return;
+      for (const p of candidates)
+        if (p.load <= load && p.deficit <= deficit && p.flex <= flex) return;
       if (++labels > LIMIT.labels) stop("complexity");
       let keep = 0;
-      for (const p of candidates) if (p.load < load || p.deficit < deficit) candidates[keep++] = p;
+      for (const p of candidates)
+        if (p.load < load || p.deficit < deficit || p.flex < flex) candidates[keep++] = p;
       candidates.length = keep;
-      candidates.push({ load, total, deficit, tail });
+      candidates.push({ load, total, deficit, flex, tail });
     }
     let layer = new Map();
-    put(layer, 0, 0, 0, 0, 0, null);
+    put(layer, 0, 0, 0, 0, 0, 0, null);
     while (layer.size) {
       const next = new Map();
       for (const [mask, bins] of layer) {
@@ -119,14 +139,15 @@ const StudySegments = ((Routes) => {
           for (const p of bins[i]) {
             // Advancing a window keeps this layer and closes its capacity.
             if (i + 1 < windows.length && (mask & required[i]) === required[i])
-              put(layer, mask, i + 1, 0, p.total, p.deficit, p.tail);
+              put(layer, mask, i + 1, 0, p.total, p.deficit, p.flex, p.tail);
             const available = Math.max(0, windows[i] - p.load);
             charge(ready.length);
             for (const row of ready) {
               const load = p.load + row.minutes;
-              if (load > LIMIT.day) continue;
+              if (load > (flexible[i] ? LIMIT.day : windows[i])) continue;
               const more = Math.max(0, row.minutes - available);
-              put(next, mask | row.bit, i, load, p.total + row.minutes, p.deficit + more, {
+              const flex = p.flex + (flexible[i] ? row.minutes : 0);
+              put(next, mask | row.bit, i, load, p.total + row.minutes, p.deficit + more, flex, {
                 id: row.id,
                 window: i,
                 minutes: row.minutes,
@@ -138,18 +159,21 @@ const StudySegments = ((Routes) => {
       }
       layer = next;
     }
-    // Both the objective and every allowance check are monotone in total
-    // and deficit. Other terminal points cannot improve any choice.
+    // Increasing any of these three costs can never help the objective.
+    // Sorting also settles ties in added minutes by duration, then by moves.
     const frontier = [];
-    for (const candidate of [...done.values()].sort((a, b) => a.total - b.total)) {
-      if (frontier.length && frontier.at(-1).deficit <= candidate.deficit) continue;
-      const { tail, total, deficit } = candidate;
+    const ordered = [...done.values()]
+      .flat()
+      .sort((a, b) => a.total - b.total || a.deficit - b.deficit || a.shortage - b.shortage);
+    for (const candidate of ordered) {
+      const { tail, total, deficit, shortage } = candidate;
+      charge(frontier.length);
+      if (frontier.some((q) => q.deficit <= deficit && q.shortage <= shortage)) continue;
       const blocks = windows.map(() => []);
       for (let step = tail; step; step = step.prev)
         blocks[step.window].push([step.id, step.minutes]);
       for (const block of blocks) block.reverse();
       const used = blocks.map((block) => sum(block.map(([, time]) => time)));
-      const shortage = Math.max(0, total - graph.capacity);
       frontier.push({ total, deficit, shortage, toMove: deficit - shortage, blocks, used });
     }
     return { frontier, labels };
@@ -157,8 +181,10 @@ const StudySegments = ((Routes) => {
 
   // A minute of unused capacity may pay for one minute of deficit elsewhere.
   // Construct an actual transfer plan. No donor or recipient is double-counted.
-  function allocation(windows, point, move) {
-    const remaining = windows.map((w, i) => Math.max(0, w - point.used[i]));
+  function allocation(windows, point, move, locked = []) {
+    const remaining = windows.map((w, i) =>
+      locked.includes(i + 1) ? 0 : Math.max(0, w - point.used[i]),
+    );
     const transfer = [],
       extra = windows.map(() => 0),
       adjusted = windows.slice();
@@ -193,7 +219,7 @@ const StudySegments = ((Routes) => {
       if (!best || over < best.over || (over === best.over && added < best.added))
         best = { index, total: p.total, over, added };
     }
-    const repair = allocation(windows, frontier[best.index], move);
+    const repair = allocation(windows, frontier[best.index], move, result.locked);
     return { ...result, move, ...best, ...repair, fits: best.over === 0 && repair.added === 0 };
   }
 
@@ -275,9 +301,9 @@ const StudySegments = ((Routes) => {
     try {
       const graph = setup(model, options);
       if (graph.status === "blocked") return graph;
-      const { goals, known, windows, budget, due, capacity, move } = graph;
+      const { goals, known, windows, budget, due, capacity, move, locked } = graph;
       const { frontier, labels } = search(graph);
-      if (!frontier.length) return { status: "blocked", code: "day" };
+      if (!frontier.length) return { status: "blocked", code: locked.length ? "fixed" : "day" };
       return choose(
         {
           status: "ok",
@@ -285,6 +311,7 @@ const StudySegments = ((Routes) => {
           goals,
           known,
           windows,
+          locked,
           budget,
           due,
           capacity,
@@ -378,7 +405,8 @@ const StudySegments = ((Routes) => {
           report.windows[i] +
           " → " +
           report.adjusted[i] +
-          tr(" min", " 分钟"),
+          tr(" min", " 分钟") +
+          (report.locked.includes(i + 1) ? tr(" · locked", " · 已锁定") : ""),
         "",
       );
       if (report.extra[i])

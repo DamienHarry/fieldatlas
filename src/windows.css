@@ -426,3 +426,31 @@
   margin-bottom: 12px;
   border-bottom: 1px solid var(--edge);
 }
+
+#atlas-route #w-windows .w-lock {
+  /* Swap the foreground and background together, including rapid toggles. */
+  transition: none;
+  width: 100%;
+  margin-top: 4px;
+  min-height: 29px;
+  padding: 3px 1px;
+  font-size: 0.73rem;
+  background: transparent;
+  border: 1px dashed #667e72;
+  color: var(--pine);
+}
+#atlas-route #w-windows .w-lock[aria-pressed="true"] {
+  color: white;
+  border: 1px solid var(--teal);
+  background: var(--teal);
+}
+#atlas-route #w-windows .w-lock:hover {
+  border-style: solid;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 350px) {
+  #w-windows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

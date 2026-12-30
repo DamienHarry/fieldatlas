@@ -7,6 +7,7 @@ let workspace = "route",
   schedule = null;
 let lengths = ["14", "13", "16", "10"];
 const deadlines = new Map();
+const locked = new Set();
 const actualDates = new Map();
 
 function displayStudyDates() {
@@ -45,7 +46,8 @@ function enterWorkspace(target) {
   workspace = target;
   windowed = workspace !== "route";
   el("r-budget").value = windowed ? windowBudget : normalBudget;
-  if (target === "minute") el("w-move").value = "1";
+  if (target === "minute" || target === "locked") el("w-move").value = "1";
+  if (target === "locked" && example && lengths.length >= 2) locked.add(2);
   if (target === "early" && example && uses[0] === "goal" && lengths.length >= 2) {
     deadlines.set(0, 2);
     el("w-deadlines").open = true;
@@ -80,10 +82,22 @@ function refreshWindowTitle() {
     !reading &&
     Number.isInteger(val(el("w-move").value)) &&
     val(el("w-move").value) <= StudySegments.LIMIT.day * StudySegments.LIMIT.windows;
-  el("r-title").textContent = exact
+  if (exact && locked.size === 1 && locked.has(2)) {
+    el("r-title").textContent = lang(
+      "Lock one break. Move six minutes.",
+      "第二段不动，就得挪 6 分钟。",
+    );
+    el("r-sub").textContent = lang(
+      "The second break must stay at 13 minutes. Can the 38-minute route still fit? Try unlocking it.",
+      "第二段只有 13 分钟，无法挪用。还能排下 38 分钟的路线吗？试试解锁第二段。",
+    );
+    return;
+  }
+  const simple = exact && !locked.size;
+  el("r-title").textContent = simple
     ? lang("Move one minute. Save ten.", "挪 1 分钟，少学 10 分钟。")
     : lang("Fit whole lessons into short breaks.", "把整节课排进空档。");
-  el("r-sub").textContent = exact
+  el("r-sub").textContent = simple
     ? lang(
         "53 free minutes in four windows. Can you fit a 38-minute route without splitting a lesson?",
         "四段空档共 53 分钟。每节课都要连续完成，38 分钟的路线能排下吗？",
@@ -96,12 +110,14 @@ function refreshWindowTitle() {
 
 function resetWindows() {
   deadlines.clear();
+  locked.clear();
+  if (example && workspace === "locked") locked.add(2);
   const early = example && workspace === "early";
   if (early) deadlines.set(0, 2);
   el("w-deadlines").open = early;
   el("w-details").open = false;
   lengths = example ? ["14", "13", "16", "10"] : ["25", "25", "25"];
-  el("w-move").value = example && workspace === "minute" ? "1" : "0";
+  el("w-move").value = example && ["minute", "locked"].includes(workspace) ? "1" : "0";
   syncWindows();
 }
 
@@ -149,11 +165,14 @@ function syncDeadlines() {
   updateRemoval();
 }
 function updateRemoval() {
-  const pinned = [...deadlines.values()].includes(lengths.length);
+  const due = [...deadlines.values()].includes(lengths.length);
+  const pinned = due || locked.has(lengths.length);
   el("w-less").disabled = lengths.length === 1 || pinned;
-  el("w-less").textContent = pinned
+  el("w-less").textContent = due
     ? lang("Last window has a deadline", "末段有截止目标")
-    : lang("Remove last", "移除末段");
+    : pinned
+      ? lang("Last window locked", "末段已锁定")
+      : lang("Remove last", "移除末段");
 }
 function syncWindows() {
   const inputs = el("w-windows");
@@ -175,7 +194,25 @@ function syncWindows() {
       readCapacity();
       run();
     };
-    field.append(label, box);
+    const lock = node("button", undefined, "w-lock");
+    lock.type = "button";
+    lock.id = "w-lock-" + (i + 1);
+    lock.setAttribute("aria-describedby", "w-help");
+    lock.setAttribute("aria-label", lang("Lock window ", "锁定时段 ") + (i + 1));
+    const buttonText = () => {
+      const on = locked.has(i + 1);
+      lock.textContent = (on ? "✓ " : "") + lang("Lock", "锁定");
+      lock.setAttribute("aria-pressed", String(on));
+    };
+    buttonText();
+    lock.onclick = () => {
+      if (locked.has(i + 1)) locked.delete(i + 1);
+      else locked.add(i + 1);
+      buttonText();
+      updateRemoval();
+      run();
+    };
+    field.append(label, box, lock);
     inputs.append(field);
   });
   el("w-more").disabled = lengths.length >= StudySegments.LIMIT.windows;
@@ -183,7 +220,13 @@ function syncWindows() {
   syncDeadlines();
 }
 function timeOptions(opts) {
-  return { ...opts, windows: lengths.map(val), move: val(el("w-move").value), due: [...deadlines] };
+  return {
+    ...opts,
+    windows: lengths.map(val),
+    move: val(el("w-move").value),
+    due: [...deadlines],
+    locked: [...locked],
+  };
 }
 function windowPlan(opts) {
   schedule = StudySegments.plan(book, timeOptions(opts));
@@ -219,7 +262,9 @@ function showBlocks(result) {
       number = node("span", String(i + 1).padStart(2, "0"), "w-number");
     const detail = node("div"),
       line = node("div", undefined, "w-line");
-    const text = block.length ? list(block.map(([id]) => id)) : lang("Free", "留空");
+    const text =
+      (locked.has(i + 1) ? lang("Locked · ", "锁定 · ") : "") +
+      (block.length ? list(block.map(([id]) => id)) : lang("Free", "留空"));
     line.append(node("span", text), node("span", used + " / " + m(after), "w-used"));
     const track = node("div", undefined, "w-track");
     track.setAttribute("aria-hidden", "true");
@@ -264,8 +309,9 @@ function showBlocks(result) {
   bars.append(rows, legend);
 }
 function windowScore() {
-  const r = schedule,
-    fast = r.frontier[0];
+  const r = schedule;
+  const flexible = StudySegments.choose(r, StudySegments.LIMIT.day * StudySegments.LIMIT.windows);
+  const fast = r.frontier[flexible.index];
   const fixed = StudySegments.choose(r, 0);
   const title = node("div", undefined, "r-score w-score"),
     duration = node("span"),
@@ -311,15 +357,20 @@ function windowScore() {
           "The fastest route already exceeds the study cap. Increase it or narrow the goals.",
           "最快方案也超出学习上限。请调高上限或减少目标。",
         )
-      : r.total > r.capacity
+      : r.locked.length && r.frontier[r.index].shortage > 0
         ? lang(
-            "The selected plan needs more time than the original windows contain. Moving minutes alone cannot make this plan fit.",
-            "选中的方案超出了原有空档总时长。仅靠挪动无法让这条路线排下。",
+            "Even unlimited transfers cannot fill these gaps in this plan. Locked minutes stay in their original windows.",
+            "这条方案即使不限挪用量，也还需增加时间。锁定时段里的空余时间不能挪走。",
           )
-        : lang(
-            "There is enough time in total, but the allowed transfers are too small.",
-            "总时长足够，但目前允许挪用的时间不够。",
-          );
+        : r.total > r.capacity
+          ? lang(
+              "The selected plan needs more time than the original windows contain. Moving minutes alone cannot make this plan fit.",
+              "选中的方案超出了原有空档总时长。仅靠挪动无法让这条路线排下。",
+            )
+          : lang(
+              "There is enough time in total, but the allowed transfers are too small.",
+              "总时长足够，但目前允许挪用的时间不够。",
+            );
     offer.append(node("p", note));
   } else if (fast.total < r.total) {
     offer.append(
@@ -394,7 +445,8 @@ function windowScore() {
     el("w-move").value = String(v);
     readCapacity();
     run();
-    el("w-adjust").focus({ preventScroll: true });
+    if (adjust.hidden || el("w-tools").hidden) focus("r-result");
+    else adjust.focus({ preventScroll: true });
   };
   const early = el("w-early");
   early.hidden = !(example && uses[0] === "goal" && lengths.length >= 2);
@@ -409,8 +461,8 @@ function windowScore() {
     node(
       "p",
       lang(
-        "Each row is a possible route. A deficit counts minutes over the original limit in each window. Unused minutes elsewhere can cover these gaps.",
-        "每行是一条可行路线。先把每个时段超出原空档的分钟数相加，其他时段的空余时间可以挪来补足。",
+        "Each row is a possible route. A deficit counts minutes over the original limit in each window. Only unlocked windows can cover gaps elsewhere.",
+        "每行是一种安排。先把每段超出原空档的分钟数相加。其他未锁定时段的空余时间可以挪来补足。",
       ),
     ),
   );
@@ -491,7 +543,7 @@ function windowScore() {
   const points = node("ol");
   for (const [idx, point] of r.frontier.entries()) {
     const row = node("li");
-    const fix = StudySegments.allocation(r.windows, point, r.move);
+    const fix = StudySegments.allocation(r.windows, point, r.move, r.locked);
     const label = m(point.total) + (idx === r.index ? lang(" · selected", " · 当前") : "");
     row.append(
       node("b", label),
@@ -538,7 +590,12 @@ el("w-more").onclick = () => {
   }
 };
 el("w-less").onclick = () => {
-  if (lengths.length <= 1 || [...deadlines.values()].includes(lengths.length)) return;
+  if (
+    lengths.length <= 1 ||
+    locked.has(lengths.length) ||
+    [...deadlines.values()].includes(lengths.length)
+  )
+    return;
   lengths.pop();
   syncWindows();
   run();

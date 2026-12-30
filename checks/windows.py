@@ -64,6 +64,16 @@ def exercise(engine, name):
     assert shifted["total"] == 38 and shifted["moved"] == 1
     assert shifted["adjusted"] == [13, 14, 16, 10]
     assert shifted["transfer"] == [{"from": 1, "to": 2, "minutes": 1}]
+    get("#w-lock-2").click()
+    assert view()["total"] == 48
+    expect(get("#w-lock-2")).to_have_attribute("aria-pressed", "true")
+    assert get("#w-lock-2").evaluate("e => getComputedStyle(e).transitionDuration") == "0s"
+    get("#w-adjust").click()
+    assert view()["moved"] == 6
+    assert "已锁定" in download("#r-save")
+    get("#w-lock-2").click()
+    get("#w-move").fill("1")
+    assert view() == shifted
     saved = download("#r-save")
     assert "简谐振动模型" in saved and "十个周期" not in saved
     get("#r-calendar summary").click()
@@ -132,6 +142,10 @@ def exercise(engine, name):
     get("#r-budget").fill("100")
     get("#w-switch").click()
     expect(get("#r-budget")).to_have_value("40")
+    get("#w-lock-4").click()
+    assert get("#w-less").is_disabled()
+    get("#w-lock-4").click()
+    assert get("#w-less").is_enabled()
     get("#r-input summary").click()
     get("#r-files").set_input_files(file("PRIVATE.md", "# PRIVATE <svg>\n@minutes 29\nPRIVATE_BODY"))
     expect(get("#r-source")).to_have_value(
@@ -141,6 +155,14 @@ def exercise(engine, name):
     expect(get("#r-steps li")).to_have_count(1)
     expect(get("#r-steps svg")).to_have_count(0)
     assert view()["added"] == 4
+    for i in range(1, 4):
+        get("#w-lock-" + str(i)).click()
+    expect(get("#w-tools")).to_be_hidden()
+    expect(get("#r-summary")).to_contain_text("Unlock a window")
+    get("#w-lock-2").click()
+    assert view()["added"] == 4
+    get("#w-lock-1").click()
+    get("#w-lock-3").click()
     get("#w-adjust").click()
     assert view()["fits"]
     saved = download("#r-save")
@@ -153,11 +175,12 @@ def exercise(engine, name):
     expect(get("#r-walk")).to_be_hidden()
 
     page.set_viewport_size({"width": 360, "height": 800})
-    for fragment, move, due in [("#early-zh", 0, [[0, 2]]), ("#minute", 1, [])]:
+    for fragment, move, due in [("#early-zh", 0, [[0, 2]]), ("#minute", 1, []), ("#locked-zh", 1, [])]:
         page.goto(URL + fragment)
         page.reload()
         report = view()
         assert report["move"] == move and report["due"] == due
+        assert report["locked"] == ([2] if fragment == "#locked-zh" else [])
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         get("#w-adjust").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

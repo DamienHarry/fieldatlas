@@ -42,7 +42,7 @@
   }
   function display() {
     const target=location.hash.slice(1).replace(/-zh$/,'');
-    const active=['route','windows','early','minute'].includes(target);
+    const active=['route','windows','early','minute','locked'].includes(target);
     map.hidden=active;
     root.hidden=!active;
     if (!active) {
@@ -137,6 +137,8 @@
       windows:['Use 1–16 windows, each with 0–1,440 whole minutes.','请提供 1 至 16 个时段，每段为 0 至 1,440 的整数分钟。'],
       move:['Use 0–23,040 whole minutes for transfers.','可挪用时间为 0 至 23,040 的整数分钟。'],
       due:['Set a valid deadline for each goal, or leave it open.','请选择有效的目标截止时段，或不设截止时间。'],
+      locked:['Choose distinct windows to lock.','请选择不重复的时段进行锁定。'],
+      fixed:['No schedule can honor every lock, deadline and the 1,440-minute window limit. Unlock a window, add time or adjust a deadline.','无法同时满足锁定时长、截止时段和每段 1,440 分钟的要求。请解锁时段、增加空档或修改期限。'],
       day:['No order can meet these deadlines within the 1,440-minute limit per window. Add windows or adjust a deadline.','即使每段扩至 1,440 分钟也排不下。请增加时段或改变目标期限。'],
       scope:['More than 30 relevant topics. Try a smaller set of goals or mark prior knowledge.','相关课题超过 30 个。请减少目标，或标记已掌握的课。'],
       size:['Try at most 10,000 notes and 50,000 dependency links.','请减少至 10,000 篇笔记、50,000 条先修链接以内。'],

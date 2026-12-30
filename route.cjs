@@ -9,8 +9,9 @@ const segments=require('./src/segments.cjs');
 const help=[
   'node route.cjs FILE.md [OTHER.md ...] --goal TITLE [--goal TITLE ...]',
   '  [--known TITLE] [--avoid TITLE] [--budget MINUTES] [--markdown]',
-  '  [--windows 14,13,16,10 [--move MAX_MINUTES] [--by GOAL WINDOW]]',
+  '  [--windows 14,13,16,10 [--move MAX_MINUTES] [--by GOAL WINDOW] [--lock WINDOW]]',
   'Windows are in order. Topics stay whole. --by uses 1-based window numbers.',
+  'Repeat --lock to protect a window from any changes to its length.',
   'Set --move to allow shifting unused minutes between windows, without adding time.',
   'Default JSON uses zero-based topic IDs in document order.',
   'Markdown includes titles. Use literal heading titles for options.',
@@ -22,7 +23,7 @@ function run(args) {
   const files=[], byName={goals:[],known:[],avoid:[]};
   const multi=new Map([['--goal','goals'],['--known','known'],['--avoid','avoid']]);
   let budget=null,markdown=false,windows=null,move=null;
-  const due=[];
+  const due=[],locked=[];
   for (let i=0;i<args.length;i++) {
     const flag=args[i];
     if (!flag.startsWith('-')) files.push(flag);
@@ -31,6 +32,7 @@ function run(args) {
     else if (flag==='--windows'&&windows===null&&/^(?:0|[1-9]\d{0,3})(?:,(?:0|[1-9]\d{0,3})){0,15}$/.test(args[i+1]))
       windows=args[++i].split(',').map(Number);
     else if (flag==='--move'&&move===null&&/^(?:0|[1-9]\d{0,4})$/.test(args[i+1]))move=Number(args[++i]);
+    else if (flag==='--lock'&&/^[1-9]\d?$/.test(args[i+1]))locked.push(Number(args[++i]));
     else if (flag==='--by'&&args[i+1]&&/^[1-9]\d?$/.test(args[i+2]))due.push([args[++i],Number(args[++i])]);
     else if (flag==='--markdown'&&!markdown) markdown=true;
     else throw Error();
@@ -54,9 +56,10 @@ function run(args) {
       return match[0];
     });
   }
-  if (!windows && (move!==null||due.length)) throw Error();
+  if (!windows && (move!==null||due.length||locked.length)) throw Error();
   if (windows) {
     options.windows=windows;
+    options.locked=locked;
     options.move=move??0;
     options.due=due.map(([name,end])=>{
       const match=model.byTitle.get(canonical(name));

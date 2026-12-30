@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   test:
-    name: Check study routes, note graphs and both physics examples
+    name: Check study windows, note graphs and both physics examples
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -23,9 +23,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-      - run: node --test route.test.cjs test.cjs
+      - run: node --test route.test.cjs segments.test.cjs test.cjs
       - run: node --test compare.test.cjs
         working-directory: examples/oscillator
       - run: python -B -m unittest test_notebook.py
         working-directory: examples/pendulum
+      - run: node build.cjs --check
       - run: node route.cjs examples/labs-zh.md --goal 单摆实验 --goal 弹簧实验 --budget 40
+      - run: node route.cjs examples/labs-zh.md --goal 单摆实验 --goal 弹簧实验 --windows 14,13,16,10 --move 1 --budget 40
+      - run: node route.cjs examples/labs-zh.md --goal 单摆实验 --goal 弹簧实验 --windows 14,13,16,10 --lock 2 --move 6 --budget 40
