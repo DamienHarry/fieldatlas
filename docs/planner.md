@@ -8,12 +8,12 @@ The optimization target is the sum of durations of newly learned topics. Every g
 
 ## Why calculating each goal separately can lose time
 
-| Plan | Preparation | Lab time | Total |
-| --- | --- | --- | --- |
-| Pendulum alone | 14 for the pendulum formula | 8 | 22 |
-| Spring alone | 16 for the spring formula | 10 | 26 |
-| Do both individual plans | 14 + 16 | 8 + 10 | 48 |
-| Share the model | 6 for acceleration + 14 for the model | 8 + 10 | 38 |
+| Plan | Minutes |
+| --- | --- |
+| Pendulum formula and lab | 14 + 8 = **22** |
+| Spring formula and lab | 16 + 10 = **26** |
+| Both formulas and both labs | 14 + 16 + 8 + 10 = **48** |
+| Acceleration, model and both labs | 6 + 14 + 8 + 10 = **38** |
 
 Every individual route is already faster than using the model for that lab alone. Removing exact duplicates from those routes still leaves 48 minutes. The choice of preparation changes when both goals are considered together.
 
@@ -41,6 +41,8 @@ For a general notebook let A be the sum of the fastest individual times, B the d
 ```
 
 For goals A and B, selecting just A and B appears to cover both requirements. Neither can start. Y → B → A takes 22 minutes. Rejecting the cycle outright would miss the solution.
+
+To reproduce this case, paste the four notes above into the planner. Set A and B to **Goal**. Mark Y **Skip** and the minimum rises to 50. Mark X **Skip** as well and neither goal can be reached. Set B to **Known** and A takes just 10 minutes.
 
 After the restricted pass stalls, consider the **first** still-stuck selected topic to be studied in any feasible extension. All its mandatory prerequisites must be available. Every unsatisfied group must have a member outside the current selection. For each possible first topic, take one such unsatisfied group. Branch over the union of the outside members of those groups. Each feasible extension contains at least one of them. Repeating this rule eventually finds every minimum set within the search budget.
 
