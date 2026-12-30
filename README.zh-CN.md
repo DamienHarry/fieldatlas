@@ -1,6 +1,20 @@
 # FieldAtlas
 
-[试用两次实验](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#route-zh) · [English](README.md) · [规划算法与边界](docs/planner.md)
+[试用分段安排](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#windows-zh) · [试用两次实验](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#route-zh) · [English](README.md) · [规划算法与边界](docs/planner.md)
+
+**总共空闲 53 分钟，为什么 38 分钟的课却学不完？** 四段空档分别有 14、13、16、10 分钟。先学 6 分钟加速度，接下来要学的简谐振动模型需要连续 14 分钟，第二段恰好短了一分钟。把第一段的 1 分钟挪到第二段，就可以共用模型，省去两条公式。学习用时从 **48 分钟降到 38 分钟**。
+
+[![固定四段空档时需要学习 48 分钟，允许挪用 1 分钟就可以少学 10 分钟。](docs/windows-zh.png)](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#windows-zh)
+
+## 如果有些时间不能挪
+
+- [允许挪用 1 分钟](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#minute-zh)，总空档仍是 53 分钟。白线标出了调整前的时长。
+- [锁住第二段](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#locked-zh)，这一段就不能借出或接收时间。想走 38 分钟的路线，最少需要挪 6 分钟。试着把第三段的 6 分钟给第一段。
+- [要求在前两段做完单摆](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#early-zh)，再分别调整学习上限、可挪用分钟和截止时段。页面会区分能挪来的时间和还需增加的时间。
+
+选择「分段学习」并导入自己的 Markdown。按顺序填写 1 至 16 个时段，可以给不同目标设置不同期限。一节课需要连续完成，先修课可以放在同一时段的前面。选中目标及相关先修课和可选路径合计最多 30 个主题。[例题和算法说明](docs/windows.md)列出了验证方法和搜索限制。
+
+## 如果时间是连续的
 
 **只有 40 分钟，能完成单摆和弹簧两个实验吗？** 分开准备最快要 22 和 26 分钟。两套准备工作没有重复内容。换个顺序，先学两次实验都能用的振动模型，合起来只需 **38 分钟**。
 
@@ -48,7 +62,7 @@
 
 ## 学完之后
 
-「下载清单」保留步骤编号、笔记名称、原笔记序号和计划时长。勾选同一天实际学完的步骤，展开「完成后安排复习」，填入学习日，下载 `study-dates.json`。每次最多导出 24 项。到 [Review Calendar](https://damienharry.github.io/review-calendar-ics/#balance) 用打开 JSON 的功能导入，即可安排复习。
+「下载清单」保留步骤编号、笔记名称、原笔记序号和计划时长。勾选实际学完的步骤，展开「完成后安排复习」。连续学习填一个学习日，分段学习可以为每段填写实际日期，未填写的时段使用统一日期。下载 `study-dates.json`。每次最多导出 24 项，首尾学习日最多相隔 358 天。到 [Review Calendar](https://damienharry.github.io/review-calendar-ics/#balance) 用打开 JSON 的功能导入，即可安排复习。
 
 日期文件只写入 `Step 01` 这样的编号和日期。在本机保留清单，用编号查回名称。改动规划条件、切换方案都会清空勾选。页面不保存笔记，刷新前请保留原稿。
 
@@ -58,10 +72,14 @@
 
 ```sh
 node route.cjs examples/labs-zh.md --goal 单摆实验 --goal 弹簧实验 --budget 40
+node route.cjs examples/labs-zh.md --goal 单摆实验 --goal 弹簧实验 --windows 14,13,16,10 --lock 2 --move 6
+node route.cjs examples/labs-zh.md --goal 单摆实验 --goal 弹簧实验 --windows 14,13,16,10 --by 单摆实验 2 --move 6
 node route.cjs examples/labs-zh.md --goal 单摆实验 --goal 弹簧实验 --avoid 简谐振动模型 --markdown
 node build.cjs --check
-node --test test.cjs route.test.cjs
+node --test test.cjs route.test.cjs segments.test.cjs
 ```
+
+`--windows` 按时间顺序列出空档分钟数，`--move` 是可挪用总量，`--lock` 锁定一段时长，`--by` 限定目标最迟在哪段完成。时段从 1 开始编号。安装 Python Playwright 和浏览器后，可用 `python checks/windows.py chromium firefox webkit` 复查操作和下载。
 
 `--goal`、`--known`、`--avoid` 可以重复使用，填写唯一的主题标题。默认 JSON 中的主题编号从 0 开始，省略名称，但保留关系和用时信息。`--markdown` 会写出名称。退出码 0 代表能按时完成，1 表示超时或无法完成，2 表示输入有误或搜索超限。
 

@@ -1,6 +1,20 @@
 # FieldAtlas
 
-[Try two labs](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#route) · [中文说明](README.zh-CN.md) · [Explore a notebook](https://damienharry.github.io/DamienHarry/demos/fieldatlas/) · [How the planner works](docs/planner.md)
+[Try four breaks](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#windows) · [Try two labs](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#route) · [中文说明](README.zh-CN.md) · [Explore a notebook](https://damienharry.github.io/DamienHarry/demos/fieldatlas/) · [How the planner works](docs/planner.md)
+
+**Can you study for 38 minutes in 53 minutes of free time?** Try four breaks of 14, 13, 16 and 10 minutes. The model you need takes 14 minutes and has a prerequisite. It cannot fit into the second break. **Move one free minute** from the first break to the second and you can skip two separate formulas. Study time falls from **48 to 38 minutes**.
+
+[![Two lab goals in four short windows. The default schedule takes 48 minutes. Allowing a one-minute transfer unlocks the shorter route.](docs/windows.png)](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#windows)
+
+### Try a constraint that changes the answer
+
+- [Allow one minute](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#minute). The total stays at 53 minutes. The white ticks mark the original window lengths.
+- [Lock the second break](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#locked). The lesson now has to fit elsewhere. To recover the 38-minute route, move **six** minutes from the third break to the first.
+- [Finish the pendulum lab early](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#early) or try your own deadlines. Lock a window that cannot give or receive time. If a plan needs additional minutes the result tells you how many, separately from transfers.
+
+For your own schedule, import a Markdown notebook first, then enter up to 16 windows in order. Choose a study cap only if you want to limit study time separately. The [worked example and algorithm](docs/windows.md) explain how to check the result, including the 30-topic search limit for the relevant part of your notebook.
+
+### What if you have one uninterrupted session?
 
 **Can two labs fit into 40 minutes?** The quickest routes on their own take 22 and 26 minutes. There is nothing to deduplicate. Learn one model that works for both and you can finish in **38 minutes**.
 
@@ -41,7 +55,7 @@ This example takes 20 minutes. A topic costs 10 minutes by default, or 1–1,440
 
 Use the **time budget** to check a plan. A blank budget means no limit. The result distinguishes removing duplicate work from choosing a different set of topics. Equal-length sequences through the same set count once. When multiple sets tie, you can inspect up to six and see which topics appear in all of them. An unfinished code fence, malformed rule or exhausted search budget produces an explanation.
 
-**Get checklist** includes topic titles, ordering and timing. **After studying** lets you mark up to 24 finished steps from the same day and enter their actual study date. Import the resulting `study-dates.json` into [Review Calendar](https://damienharry.github.io/review-calendar-ics/#balance) with **Open JSON**. The file contains step numbers and a date only. Keep your checklist to match numbers to topics. Changes to plan inputs or the selected route clear completion marks. Nothing is saved across reloads.
+**Get checklist** includes topic titles, ordering and timing. **After studying** lets you mark up to 24 finished steps. Give the session a date, or in the short-break planner enter the actual date of each window. A blank window date uses the shared date. Import the resulting `study-dates.json` into [Review Calendar](https://damienharry.github.io/review-calendar-ics/#balance) with **Open JSON**. The file contains only step numbers and dates. Keep your checklist to match numbers to topics. Changes to plan inputs or the selected route clear completion marks. Nothing is saved across reloads.
 
 ### Command line
 
@@ -49,10 +63,11 @@ With Node.js 22 or newer, run from the repository root.
 
 ```sh
 node route.cjs examples/labs.md --goal "Pendulum lab" --goal "Spring lab" --budget 40
+node route.cjs examples/labs.md --goal "Pendulum lab" --goal "Spring lab" --windows 14,13,16,10 --lock 2 --move 6
 node route.cjs examples/labs.md --goal "Pendulum lab" --goal "Spring lab" --avoid "Oscillator model" --markdown
 ```
 
-Repeat `--goal`, `--known` and `--avoid` with unique heading titles. You can pass several files. JSON uses zero-based IDs in notebook order and omits titles. It still reveals graph relationships and timing. `--markdown` includes titles. Exit 0 means a valid plan within budget, 1 means blocked or over budget, and 2 means invalid input or search limit.
+Repeat `--goal`, `--known` and `--avoid` with unique heading titles. You can pass several files. JSON uses zero-based IDs in notebook order and omits titles. It still reveals graph relationships and timing. `--markdown` includes titles. Exit 0 means a valid plan within budget, 1 means blocked, over budget or needing extra time, and 2 means invalid input or search limit.
 
 ## Try it
 
@@ -102,12 +117,12 @@ Edit the source files in [src](src) and the two sample notebooks, then run `node
 
 ```sh
 node build.cjs --check
-node --test test.cjs route.test.cjs
+node --test test.cjs route.test.cjs segments.test.cjs
 node --test examples/oscillator/compare.test.cjs
 python -B -m unittest discover -s examples/pendulum
 ```
 
-The tests exercise actual map controls, compare planner results with independent enumeration of reachable study sets, and check calendar and CLI outputs. With Python Playwright and its browser engines installed, `python checks/browser.py chromium firefox webkit` runs an optional offline test of downloads, draft handling and language switching.
+The tests exercise actual map controls, compare planner results with independent enumeration of reachable study sets, and check calendar and CLI outputs. With Python Playwright and its browser engines installed, `python checks/browser.py chromium firefox webkit` checks imports, downloads and language switching offline. Run `python checks/windows.py chromium firefox webkit` for short breaks, locked windows, deadlines and exports across study dates.
 
 ## License
 
