@@ -7,6 +7,37 @@ let workspace = "route",
   schedule = null;
 let lengths = ["14", "13", "16", "10"];
 const deadlines = new Map();
+const actualDates = new Map();
+
+function displayStudyDates() {
+  const area = el("w-studied");
+  area.replaceChildren();
+  const slots = new Map();
+  for (const pos of [...completed].sort((a, b) => a - b)) {
+    const i = chosen.slots[pos];
+    if (!slots.has(i)) slots.set(i, []);
+    slots.get(i).push(String(pos + 1).padStart(2, "0"));
+  }
+  for (const i of actualDates.keys()) if (!slots.has(i)) actualDates.delete(i);
+  for (const [i, steps] of slots) {
+    const row = node("div", undefined, "w-day");
+    const label = node("label", lang("Window ", "时段 ") + i);
+    const group = steps.length === 1 ? lang("Step ", "步骤 ") : lang("Steps ", "步骤 ");
+    label.append(node("span", group + steps.join(" · ")));
+    const input = node("input");
+    input.id = label.htmlFor = "w-day-" + i;
+    input.type = "date";
+    input.min = el("r-date").min;
+    input.max = el("r-date").max;
+    input.value = actualDates.get(i) || "";
+    input.oninput = () => {
+      actualDates.set(i, input.value);
+      countMarked();
+    };
+    row.append(label, input);
+    area.append(row);
+  }
+}
 
 function enterWorkspace(target) {
   if (windowed) windowBudget = el("r-budget").value;
@@ -27,9 +58,12 @@ function windowText() {
     ? lang("One session", "连续学习")
     : lang("Fit short breaks", "分段学习");
   el("w-settings").hidden = !windowed;
+  el("r-oneday").hidden = windowed;
+  el("w-manydays").hidden = !windowed;
   root.classList.toggle("using-windows", windowed);
   if (!windowed) return;
   document.title = lang("FieldAtlas · Study windows", "FieldAtlas · 分段学习");
+  el("r-date-label").textContent = lang("Shared date", "统一日期");
   el("r-best").textContent = lang("Your study windows", "分段安排");
   el("r-budget-label").textContent = lang("Study cap (optional)", "学习上限（选填）");
   el("r-edit").textContent = lang("Edit windows ↓", "调整空档 ↓");

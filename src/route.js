@@ -150,6 +150,7 @@
       dirty:['Apply the draft or undo your edits to see a fresh plan.','请应用草稿或撤销修改，再查看路线。'],
       reading:['Reading files locally…','正在本地读取文件…'],
       blocked:['No study order reaches every goal.','当前条件下无法依次完成所有目标。'],
+      span:['Study dates must be within 358 days of each other. Export smaller groups.','每次导出的学习日相隔不能超过 358 天。请分批勾选。'],
       date:['Use a real study date through 9999-12-23.','请填写有效学习日期，最晚到 9999-12-23。'],
       completed:['Mark 1–24 completed steps.','请勾选 1 至 24 个已完成步骤。']
     };
@@ -338,6 +339,8 @@
   }
   function clearMarks() {
     completed.clear(); stepPage=0;
+    actualDates.clear();
+    el('w-studied').replaceChildren();
     el('r-date').value='';
   }
   function run(clear=true) {
@@ -386,6 +389,10 @@
     setTimeout(()=>URL.revokeObjectURL(a.href),1500);
   }
   function showMarked() {
+    if (windowed) displayStudyDates();
+    countMarked();
+  }
+  function countMarked() {
     el('r-marked').textContent=completed.size+lang(' completed',' 步已完成');
   }
   el('r-save').onclick=()=>{
@@ -393,11 +400,18 @@
     if(windowed)save('fieldatlas-windows.md',StudySegments.checklist(book,schedule,zh),'text/markdown;charset=utf-8');
     else save('fieldatlas-plan.md',StudyRoutes.checklist(book,chosen,route,zh),'text/markdown;charset=utf-8');
   };
-  el('r-date').oninput=showMarked;
+  el('r-date').oninput=countMarked;
   el('r-roster').onclick=()=>{
     if (chosen.status!=='ok') return;
     try {
-      const entry=StudyRoutes.roster(chosen.routes[route].length,[...completed],el('r-date').value);
+      if (windowed && [...el('w-studied').querySelectorAll('input')].some(e=>!e.validity.valid)) {
+        el('r-marked').textContent=explain('date');
+        return;
+      }
+      const fallback=el('r-date').value;
+      const entry=windowed?StudySegments.roster(chosen,[...completed],fallback,
+        lengths.map((_,i)=>actualDates.get(i+1))):
+        StudyRoutes.roster(chosen.routes[route].length,[...completed],fallback);
       save('study-dates.json',JSON.stringify(entry,null,2)+'\n','application/json');
       showMarked();
     } catch (err) { el('r-marked').textContent=explain(err.code); }

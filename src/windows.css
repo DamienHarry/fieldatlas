@@ -402,3 +402,27 @@
 #atlas-route #w-reasons .w-bound p {
   margin-top: 6px;
 }
+
+.w-day {
+  border-top: 1px solid var(--edge);
+  padding: 10px 0;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+}
+.w-day label {
+  flex: 1 1 130px;
+  font-weight: 700;
+}
+.w-day label span {
+  font-weight: 400;
+  display: block;
+  font-size: 0.8rem;
+  color: var(--sub);
+}
+#w-studied:not(:empty) {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--edge);
+}

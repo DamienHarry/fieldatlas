@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-oK4Y/yE/UU1rjTt4GoV0SO4aIx+86IQrCpunIWJ8CUo='; script-src 'sha256-Ll2GvPrUlA/svLk1IYd454t8CSQJp2mN8GO1IIWnK+Y=' 'sha256-TfnqIGrKs20eJQD3bM/htv+wX1vIaHt0lQMuk4Nz8FQ='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-5odHc8HTDZYtgk7Lfj3EX49KUsEOqpwWI97eiL2UZkI='; script-src 'sha256-91D1sX93KEFFKQPBWVYmY8uZldBmdIOlrnWw3l4LZV4=' 'sha256-cVvTwGL9tEBoTmgJnr0KZ084PvyYKwKoWH2Mnl8Zk6g='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="description" content="Map Markdown notes. Fit study goals into short breaks with shared prerequisites, deadlines and time transfers. Works offline.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%3E%3Ccircle%20cx%3D%2220%22%20cy%3D%2220%22%20r%3D%2220%22%20fill%3D%22%23123d35%22%2F%3E%3Cpath%20d%3D%22M14%208h12m-6%200v24m-6%200h12M20%2012c-14%200-14%2016%200%2016s14-16%200-16Z%22%20stroke%3D%22%23fffef4%22%20stroke-width%3D%222.5%22%20fill%3D%22none%22%2F%3E%3C%2Fsvg%3E">
 <title>FieldAtlas · Study planner for Markdown</title>
@@ -562,6 +562,30 @@ details > summary:focus-visible{outline:3px solid #356bb0;outline-offset:2px}
 #atlas-route #w-reasons .w-bound p {
   margin-top: 6px;
 }
+
+.w-day {
+  border-top: 1px solid var(--edge);
+  padding: 10px 0;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+}
+.w-day label {
+  flex: 1 1 130px;
+  font-weight: 700;
+}
+.w-day label span {
+  font-weight: 400;
+  display: block;
+  font-size: 0.8rem;
+  color: var(--sub);
+}
+#w-studied:not(:empty) {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--edge);
+}
 </style>
 </head>
 <body>
@@ -740,9 +764,11 @@ details > summary:focus-visible{outline:3px solid #356bb0;outline-offset:2px}
         <details id="r-baseline"><summary data-zh="如果分开准备呢？">What if I study separately?</summary><div id="r-compare"></div></details>
         <details id="r-calendar">
           <summary data-zh="完成后安排复习">After studying · Schedule reviews</summary>
-          <p data-zh="勾选同一天确实学过的步骤，填入学习日。每次最多导出 24 项。更改路线条件或切换方案会清空勾选。">Mark up to 24 steps you actually studied on the same day. Enter that date. Changing the plan or switching routes clears the marks.</p>
+          <p id="r-oneday" data-zh="勾选同一天确实学过的步骤，填入学习日。每次最多导出 24 项。更改路线条件或切换方案会清空勾选。">Mark up to 24 steps you actually studied on the same day. Enter that date. Changing the plan or switching routes clears the marks.</p>
+          <p id="w-manydays" hidden data-zh="勾选实际学过的步骤，最多 24 项。可以给每个时段填不同日期，留空时使用统一日期。更改安排会清空勾选和日期。">Mark up to 24 steps you studied. Enter dates by window or use the shared date for blanks. Editing the plan clears marks and dates.</p>
+          <div id="w-studied"></div>
           <div class="actions">
-            <label for="r-date" data-zh="学习日">Study date</label>
+            <label id="r-date-label" for="r-date" data-zh="学习日">Study date</label>
             <input type="date" id="r-date" min="0001-01-01" max="9999-12-23">
             <button class="primary" id="r-roster" data-zh="下载学习记录">Save dates</button>
           </div>
@@ -1243,15 +1269,30 @@ const StudyRoutes = (() => {
   }
 
   function roster(size,positions,studied) {
+    return rosterForSteps(size,positions,()=>studied);
+  }
+
+  function rosterForSteps(size,positions,dateFor) {
     if (!integer(size,1,LIMIT.notes) || !Array.isArray(positions) ||
         !integer(positions.length,1,24) || positions.length!==new Set(positions).size ||
         positions.some(i=>!integer(i,0,size-1))) stop('completed');
+    const topics=sorted(positions).map(i=>{
+      const studied=dateFor(i);
+      checkDate(studied);
+      return {topic:'Step '+String(i+1).padStart(2,'0'),studied};
+    });
+    // The default calendar spans first+1 through last+8 (at most 366 days).
+    const dates=topics.map(t=>Date.parse(t.studied+'T00:00:00Z'));
+    if (Math.max(...dates)-Math.min(...dates)>358*86400000) stop('span');
+    return {format:'study-dates/1',topics};
+  }
+
+  function checkDate(studied) {
+    if (typeof studied!=='string') stop('date');
     const ms=Date.parse(studied+'T00:00:00Z');
-    if (typeof studied!=='string' || !/^(?!0000)\d{4}-\d\d-\d\d$/.test(studied) ||
+    if (!/^(?!0000)\d{4}-\d\d-\d\d$/.test(studied) ||
         !Number.isFinite(ms) || new Date(ms).toISOString().slice(0,10)!==studied ||
         ms>Date.parse('9999-12-23T00:00:00Z')) stop('date');
-    const topics=sorted(positions).map(i=>({topic:'Step '+String(i+1).padStart(2,'0'),studied}));
-    return {format:'study-dates/1',topics};
   }
 
   function checklist(model,plan,variant=0,zh=false) {
@@ -1269,7 +1310,7 @@ const StudyRoutes = (() => {
       tr(' min',' 分钟')+(row.goal?tr(' · goal',' · 目标'):''));
     return lines.join('\n')+'\n';
   }
-  return {plan,prepare,steps,roster,checklist,LIMIT};
+  return {plan,prepare,steps,roster,rosterForSteps,checklist,LIMIT};
 })();
 if (typeof module!=='undefined' && module.exports) module.exports=StudyRoutes;
 "use strict";
@@ -1595,6 +1636,18 @@ const StudySegments = ((Routes) => {
     };
   }
 
+  // Days are indexed by window, including empty windows. Only checked steps
+  // become records. Never infer a study date from the proposed schedule.
+  function roster(course, positions, fallback, days = []) {
+    if (!Array.isArray(course?.slots) || !Array.isArray(days)) stop("completed");
+    return Routes.rosterForSteps(course.slots.length, positions, (i) => {
+      const slot = course.slots[i];
+      if (!integer(slot, LIMIT.windows) || !slot) stop("completed");
+      const day = days[slot - 1];
+      return day == null || day === "" ? fallback : day;
+    });
+  }
+
   function checklist(model, report, zh = false) {
     const tr = (en, cn) => (zh ? cn : en);
     const course = itinerary(model, report);
@@ -1663,7 +1716,7 @@ const StudySegments = ((Routes) => {
     return lines.join("\n") + "\n";
   }
 
-  return { plan, choose, allocation, itinerary, checklist, LIMIT };
+  return { plan, choose, allocation, itinerary, checklist, roster, LIMIT };
 })(typeof module !== "undefined" && module.exports ? require("./routes.cjs") : StudyRoutes);
 if (typeof module !== "undefined" && module.exports) module.exports = StudySegments;
 // CORE_END
@@ -1977,6 +2030,37 @@ let workspace = "route",
   schedule = null;
 let lengths = ["14", "13", "16", "10"];
 const deadlines = new Map();
+const actualDates = new Map();
+
+function displayStudyDates() {
+  const area = el("w-studied");
+  area.replaceChildren();
+  const slots = new Map();
+  for (const pos of [...completed].sort((a, b) => a - b)) {
+    const i = chosen.slots[pos];
+    if (!slots.has(i)) slots.set(i, []);
+    slots.get(i).push(String(pos + 1).padStart(2, "0"));
+  }
+  for (const i of actualDates.keys()) if (!slots.has(i)) actualDates.delete(i);
+  for (const [i, steps] of slots) {
+    const row = node("div", undefined, "w-day");
+    const label = node("label", lang("Window ", "时段 ") + i);
+    const group = steps.length === 1 ? lang("Step ", "步骤 ") : lang("Steps ", "步骤 ");
+    label.append(node("span", group + steps.join(" · ")));
+    const input = node("input");
+    input.id = label.htmlFor = "w-day-" + i;
+    input.type = "date";
+    input.min = el("r-date").min;
+    input.max = el("r-date").max;
+    input.value = actualDates.get(i) || "";
+    input.oninput = () => {
+      actualDates.set(i, input.value);
+      countMarked();
+    };
+    row.append(label, input);
+    area.append(row);
+  }
+}
 
 function enterWorkspace(target) {
   if (windowed) windowBudget = el("r-budget").value;
@@ -1997,9 +2081,12 @@ function windowText() {
     ? lang("One session", "连续学习")
     : lang("Fit short breaks", "分段学习");
   el("w-settings").hidden = !windowed;
+  el("r-oneday").hidden = windowed;
+  el("w-manydays").hidden = !windowed;
   root.classList.toggle("using-windows", windowed);
   if (!windowed) return;
   document.title = lang("FieldAtlas · Study windows", "FieldAtlas · 分段学习");
+  el("r-date-label").textContent = lang("Shared date", "统一日期");
   el("r-best").textContent = lang("Your study windows", "分段安排");
   el("r-budget-label").textContent = lang("Study cap (optional)", "学习上限（选填）");
   el("r-edit").textContent = lang("Edit windows ↓", "调整空档 ↓");
@@ -2628,6 +2715,7 @@ el("w-json").onclick = () => {
       dirty:['Apply the draft or undo your edits to see a fresh plan.','请应用草稿或撤销修改，再查看路线。'],
       reading:['Reading files locally…','正在本地读取文件…'],
       blocked:['No study order reaches every goal.','当前条件下无法依次完成所有目标。'],
+      span:['Study dates must be within 358 days of each other. Export smaller groups.','每次导出的学习日相隔不能超过 358 天。请分批勾选。'],
       date:['Use a real study date through 9999-12-23.','请填写有效学习日期，最晚到 9999-12-23。'],
       completed:['Mark 1–24 completed steps.','请勾选 1 至 24 个已完成步骤。']
     };
@@ -2816,6 +2904,8 @@ el("w-json").onclick = () => {
   }
   function clearMarks() {
     completed.clear(); stepPage=0;
+    actualDates.clear();
+    el('w-studied').replaceChildren();
     el('r-date').value='';
   }
   function run(clear=true) {
@@ -2864,6 +2954,10 @@ el("w-json").onclick = () => {
     setTimeout(()=>URL.revokeObjectURL(a.href),1500);
   }
   function showMarked() {
+    if (windowed) displayStudyDates();
+    countMarked();
+  }
+  function countMarked() {
     el('r-marked').textContent=completed.size+lang(' completed',' 步已完成');
   }
   el('r-save').onclick=()=>{
@@ -2871,11 +2965,18 @@ el("w-json").onclick = () => {
     if(windowed)save('fieldatlas-windows.md',StudySegments.checklist(book,schedule,zh),'text/markdown;charset=utf-8');
     else save('fieldatlas-plan.md',StudyRoutes.checklist(book,chosen,route,zh),'text/markdown;charset=utf-8');
   };
-  el('r-date').oninput=showMarked;
+  el('r-date').oninput=countMarked;
   el('r-roster').onclick=()=>{
     if (chosen.status!=='ok') return;
     try {
-      const entry=StudyRoutes.roster(chosen.routes[route].length,[...completed],el('r-date').value);
+      if (windowed && [...el('w-studied').querySelectorAll('input')].some(e=>!e.validity.valid)) {
+        el('r-marked').textContent=explain('date');
+        return;
+      }
+      const fallback=el('r-date').value;
+      const entry=windowed?StudySegments.roster(chosen,[...completed],fallback,
+        lengths.map((_,i)=>actualDates.get(i+1))):
+        StudyRoutes.roster(chosen.routes[route].length,[...completed],fallback);
       save('study-dates.json',JSON.stringify(entry,null,2)+'\n','application/json');
       showMarked();
     } catch (err) { el('r-marked').textContent=explain(err.code); }

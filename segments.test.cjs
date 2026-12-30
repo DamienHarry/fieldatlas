@@ -354,3 +354,42 @@ test("A congestion explanation refers to the original windows, even after a tran
   assert.equal(big.pressure.earliestFinish, null);
   assert.equal(big.pressure.minutes, 31);
 });
+
+test("Only completed steps inherit the actual day of their own window", () => {
+  const course = S.itinerary(labs("-zh"), compare(labs("-zh")));
+  const order = [3, 0, 1];
+  assert.deepEqual(
+    S.roster(course, order, "2028-02-27", ["", "2028-02-28", "invalid", "2028-02-29"]),
+    {
+      format: "study-dates/1",
+      topics: [
+        { topic: "Step 01", studied: "2028-02-27" },
+        { topic: "Step 02", studied: "2028-02-28" },
+        { topic: "Step 04", studied: "2028-02-29" },
+      ],
+    },
+  );
+  assert.deepEqual(order, [3, 0, 1]);
+  assert.deepEqual(S.roster(course, order, "2028-02-27"), routes.roster(4, order, "2028-02-27"));
+  const grouped = { slots: [1, 3, 3, 4] };
+  assert.deepEqual(
+    S.roster(grouped, [1, 2], "", ["", "", "2028-02-29"]),
+    routes.roster(4, [1, 2], "2028-02-29"),
+  );
+  assert.throws(() => S.roster(grouped, [0, 2], "", ["", "", "2028-02-29"]), { code: "date" });
+});
+
+test("Bad dates and out-of-range calendar imports never silently use a default", () => {
+  const course = { slots: [1, 3, 3, 4] };
+  for (const day of ["2027-02-29", "2028-13-01", "9999-12-24", " ", false, {}])
+    assert.throws(() => S.roster(course, [1], "2028-02-10", ["", "", day]), { code: "date" });
+  for (const order of [[], [0, 0], [-1], [30], Array.from({ length: 25 }, (_, i) => i)])
+    assert.throws(() => S.roster({ slots: Array(30).fill(1) }, order, "2028-01-01"), {
+      code: "completed",
+    });
+  assert.equal(S.roster(course, [2, 0], "2027-01-01", ["", "", "2027-12-25"]).topics.length, 2);
+  assert.throws(() => S.roster(course, [0, 2], "2027-01-01", ["", "", "2027-12-26"]), {
+    code: "span",
+  });
+  assert.throws(() => S.roster({ slots: [0] }, [0], "2028-01-01"), { code: "completed" });
+});

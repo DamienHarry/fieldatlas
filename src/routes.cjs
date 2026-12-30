@@ -234,15 +234,30 @@ const StudyRoutes = (() => {
   }
 
   function roster(size,positions,studied) {
+    return rosterForSteps(size,positions,()=>studied);
+  }
+
+  function rosterForSteps(size,positions,dateFor) {
     if (!integer(size,1,LIMIT.notes) || !Array.isArray(positions) ||
         !integer(positions.length,1,24) || positions.length!==new Set(positions).size ||
         positions.some(i=>!integer(i,0,size-1))) stop('completed');
+    const topics=sorted(positions).map(i=>{
+      const studied=dateFor(i);
+      checkDate(studied);
+      return {topic:'Step '+String(i+1).padStart(2,'0'),studied};
+    });
+    // The default calendar spans first+1 through last+8 (at most 366 days).
+    const dates=topics.map(t=>Date.parse(t.studied+'T00:00:00Z'));
+    if (Math.max(...dates)-Math.min(...dates)>358*86400000) stop('span');
+    return {format:'study-dates/1',topics};
+  }
+
+  function checkDate(studied) {
+    if (typeof studied!=='string') stop('date');
     const ms=Date.parse(studied+'T00:00:00Z');
-    if (typeof studied!=='string' || !/^(?!0000)\d{4}-\d\d-\d\d$/.test(studied) ||
+    if (!/^(?!0000)\d{4}-\d\d-\d\d$/.test(studied) ||
         !Number.isFinite(ms) || new Date(ms).toISOString().slice(0,10)!==studied ||
         ms>Date.parse('9999-12-23T00:00:00Z')) stop('date');
-    const topics=sorted(positions).map(i=>({topic:'Step '+String(i+1).padStart(2,'0'),studied}));
-    return {format:'study-dates/1',topics};
   }
 
   function checklist(model,plan,variant=0,zh=false) {
@@ -260,6 +275,6 @@ const StudyRoutes = (() => {
       tr(' min',' 分钟')+(row.goal?tr(' · goal',' · 目标'):''));
     return lines.join('\n')+'\n';
   }
-  return {plan,prepare,steps,roster,checklist,LIMIT};
+  return {plan,prepare,steps,roster,rosterForSteps,checklist,LIMIT};
 })();
 if (typeof module!=='undefined' && module.exports) module.exports=StudyRoutes;

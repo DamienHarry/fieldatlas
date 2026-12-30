@@ -110,9 +110,11 @@
         <details id="r-baseline"><summary data-zh="如果分开准备呢？">What if I study separately?</summary><div id="r-compare"></div></details>
         <details id="r-calendar">
           <summary data-zh="完成后安排复习">After studying · Schedule reviews</summary>
-          <p data-zh="勾选同一天确实学过的步骤，填入学习日。每次最多导出 24 项。更改路线条件或切换方案会清空勾选。">Mark up to 24 steps you actually studied on the same day. Enter that date. Changing the plan or switching routes clears the marks.</p>
+          <p id="r-oneday" data-zh="勾选同一天确实学过的步骤，填入学习日。每次最多导出 24 项。更改路线条件或切换方案会清空勾选。">Mark up to 24 steps you actually studied on the same day. Enter that date. Changing the plan or switching routes clears the marks.</p>
+          <p id="w-manydays" hidden data-zh="勾选实际学过的步骤，最多 24 项。可以给每个时段填不同日期，留空时使用统一日期。更改安排会清空勾选和日期。">Mark up to 24 steps you studied. Enter dates by window or use the shared date for blanks. Editing the plan clears marks and dates.</p>
+          <div id="w-studied"></div>
           <div class="actions">
-            <label for="r-date" data-zh="学习日">Study date</label>
+            <label id="r-date-label" for="r-date" data-zh="学习日">Study date</label>
             <input type="date" id="r-date" min="0001-01-01" max="9999-12-23">
             <button class="primary" id="r-roster" data-zh="下载学习记录">Save dates</button>
           </div>

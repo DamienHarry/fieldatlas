@@ -321,6 +321,18 @@ const StudySegments = ((Routes) => {
     };
   }
 
+  // Days are indexed by window, including empty windows. Only checked steps
+  // become records. Never infer a study date from the proposed schedule.
+  function roster(course, positions, fallback, days = []) {
+    if (!Array.isArray(course?.slots) || !Array.isArray(days)) stop("completed");
+    return Routes.rosterForSteps(course.slots.length, positions, (i) => {
+      const slot = course.slots[i];
+      if (!integer(slot, LIMIT.windows) || !slot) stop("completed");
+      const day = days[slot - 1];
+      return day == null || day === "" ? fallback : day;
+    });
+  }
+
   function checklist(model, report, zh = false) {
     const tr = (en, cn) => (zh ? cn : en);
     const course = itinerary(model, report);
@@ -389,6 +401,6 @@ const StudySegments = ((Routes) => {
     return lines.join("\n") + "\n";
   }
 
-  return { plan, choose, allocation, itinerary, checklist, LIMIT };
+  return { plan, choose, allocation, itinerary, checklist, roster, LIMIT };
 })(typeof module !== "undefined" && module.exports ? require("./routes.cjs") : StudyRoutes);
 if (typeof module !== "undefined" && module.exports) module.exports = StudySegments;
