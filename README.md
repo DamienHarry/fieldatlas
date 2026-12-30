@@ -1,11 +1,62 @@
 # FieldAtlas
 
-**Find the gap before it interrupts your study session.**
+[Try two labs](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#route) · [中文说明](README.zh-CN.md) · [Explore a notebook](https://damienharry.github.io/DamienHarry/demos/fieldatlas/) · [How the planner works](docs/planner.md)
 
-FieldAtlas is a local-first concept map for physics notes. Select a topic to see its immediate connections, trace explicitly marked prerequisites in study order, and export a checklist of unresolved notes. The selected study path shows which missing or ambiguous requirements block that topic, even when those requirements are several notes away. No cloud service, install, account, dependencies, or build step.
-[Try the sample notebook](https://damienharry.github.io/DamienHarry/demos/fieldatlas/)
+**Can two labs fit into 40 minutes?** The quickest routes on their own take 22 and 26 minutes. There is nothing to deduplicate. Learn one model that works for both and you can finish in **38 minutes**.
+
+FieldAtlas reads Markdown, checks prerequisite links, and finds a shortest study plan for up to eight goals. Download [index.html](index.html), open it and choose **Plan two labs**. The whole app runs locally, with no build step, account, external assets or network access.
+
+[![Timing comparison for the pendulum and spring labs. Separate preparation takes 48 minutes, sharing a model takes 38 and leaves two minutes.](docs/route.png)](https://damienharry.github.io/DamienHarry/demos/fieldatlas/#route)
+
+### Try changing one assumption
+
+| In the [example notes](examples/labs.md) | Result |
+| --- | --- |
+| Keep the defaults | Acceleration (6) → Oscillator model (14) → Pendulum lab (8) → Spring lab (10). |
+| Select **What if I skip this?** under Oscillator model | A preview shows the two formulas and 48 minutes. Your plan stays put. |
+| Mark Pendulum formula **Known** | 34 minutes. The spring formula now beats the shared model. |
+| Reset choices, then change Acceleration from 6 to 16 | Two sets tie at 48 minutes. Switch between them to see which steps vary. |
+
+### Plan from your own notes
+
+Open **Import or edit Markdown** in the planner, paste notes or choose files, and **Apply draft**. Choose **Goal**, **Known**, **Skip** or **Option** on each row. The first topic is selected by default. A known topic already counts as learned and stops the search through its own prerequisites. Skipped topics are excluded entirely.
+
+```markdown
+# Lab
+@minutes 8
+@needs Safety
+@oneof [[Walkthrough]] [[Practice]]
+
+# Safety
+@minutes 3
+
+# Walkthrough
+@minutes 12
+
+# Practice
+@minutes 9
+```
+
+This example takes 20 minutes. A topic costs 10 minutes by default, or 1–1,440 whole minutes with `@minutes`. Each `@oneof` line needs at least one earlier topic from its list of space-separated links. Every line must be satisfied. A plain `[[link]]` is a reference only. Table edits leave the Markdown intact. Estimates are additive and exclude breaks.
+
+Use the **time budget** to check a plan. A blank budget means no limit. The result distinguishes removing duplicate work from choosing a different set of topics. Equal-length sequences through the same set count once. When multiple sets tie, you can inspect up to six and see which topics appear in all of them. An unfinished code fence, malformed rule or exhausted search budget produces an explanation.
+
+**Get checklist** includes topic titles, ordering and timing. **After studying** lets you mark up to 24 finished steps from the same day and enter their actual study date. Import the resulting `study-dates.json` into [Review Calendar](https://damienharry.github.io/review-calendar-ics/#balance) with **Open JSON**. The file contains step numbers and a date only. Keep your checklist to match numbers to topics. Changes to plan inputs or the selected route clear completion marks. Nothing is saved across reloads.
+
+### Command line
+
+With Node.js 22 or newer, run from the repository root.
+
+```sh
+node route.cjs examples/labs.md --goal "Pendulum lab" --goal "Spring lab" --budget 40
+node route.cjs examples/labs.md --goal "Pendulum lab" --goal "Spring lab" --avoid "Oscillator model" --markdown
+```
+
+Repeat `--goal`, `--known` and `--avoid` with unique heading titles. You can pass several files. JSON uses zero-based IDs in notebook order and omits titles. It still reveals graph relationships and timing. `--markdown` includes titles. Exit 0 means a valid plan within budget, 1 means blocked or over budget, and 2 means invalid input or search limit.
 
 ## Try it
+
+The notebook map is the initial view. It follows mandatory links, with alternative links visible as references. Select **Plan from the built map** to include alternatives, minutes and other goals. It copies the last successful build and leaves draft edits alone.
 
 1. Download [`index.html`](index.html) and open it in a modern browser. The bundled oscillator notebook is already loaded.
 2. Select **Harmonic oscillator**. Its prerequisite chain leads through vectors and derivatives; its link to **Phase space** appears in the unresolved queue.
@@ -47,7 +98,16 @@ Net force equals the rate of change of momentum.
 
 ## Tests
 
-Run `node --test test.cjs` with Node.js. Tests extract the parser and graph functions from the shipped HTML and exercise the actual import, rebuild, and checklist export controls in a DOM harness.
+Edit the source files in [src](src) and the two sample notebooks, then run `node build.cjs`. The generated single file includes the parser and planner plus a content security policy for those exact scripts and styles.
+
+```sh
+node build.cjs --check
+node --test test.cjs route.test.cjs
+node --test examples/oscillator/compare.test.cjs
+python -B -m unittest discover -s examples/pendulum
+```
+
+The tests exercise actual map controls, compare planner results with independent enumeration of reachable study sets, and check calendar and CLI outputs. With Python Playwright and its browser engines installed, `python checks/browser.py chromium firefox webkit` runs an optional offline test of downloads, draft handling and language switching.
 
 ## License
 
