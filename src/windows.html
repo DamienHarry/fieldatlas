@@ -1,0 +1,22 @@
+<section id="w-settings" hidden aria-labelledby="w-label">
+  <div class="w-heading">
+    <h3 id="w-label" data-zh="每段空档有多少分钟？">Minutes in each window</h3>
+    <span id="w-capacity"></span>
+  </div>
+  <div id="w-windows"></div>
+  <div class="w-buttons">
+    <button id="w-more" type="button" data-zh="＋ 增加时段">+ Add window</button>
+    <button id="w-less" type="button" data-zh="移除末段">Remove last</button>
+  </div>
+  <div class="r-time">
+    <label for="w-move" data-zh="最多可挪用">Allow transfers up to</label>
+    <input id="w-move" type="text" inputmode="numeric" size="5" maxlength="5" autocomplete="off" value="0" aria-describedby="w-help">
+    <span data-zh="分钟">min</span>
+  </div>
+  <p id="w-help" data-zh="只挪动已有空闲时间。每节课需连续完成，先修课可以安排在同一时段的前面。">Borrow unused time from another window. Keep each topic in one piece. Prerequisites can come earlier in the same window.</p>
+  <details id="w-deadlines">
+    <summary><span data-zh="设置目标截止时段">Set goal deadlines</span> <span id="w-count"></span></summary>
+    <div id="w-dates"></div>
+    <p data-zh="按结束时刻计算。如需先完成单摆实验，可设为时段 2。">Finish by the end of the selected window. To do the pendulum experiment first, set it to window 2.</p>
+  </details>
+</section>

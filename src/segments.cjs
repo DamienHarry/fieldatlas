@@ -197,6 +197,80 @@ const StudySegments = ((Routes) => {
     return { ...result, move, ...best, ...repair, fits: best.over === 0 && repair.added === 0 };
   }
 
+  // Explain some failures without enumerating orders. Count only available
+  // minutes, concatenating the windows. Ignore competition for time while
+  // deriving optimistic prerequisite finish times for this *one* topic set.
+  function pressure(graph, point) {
+    if (!point.deficit) return null;
+    const ordered = new Set(point.blocks.flatMap((b) => b.map(([id]) => id)));
+    const tasks = graph.rows.filter((row) => ordered.has(row.id));
+    const ends = new Map(tasks.map((row) => [row.id, 0]));
+    const due = new Map(graph.due);
+    let total = 0;
+    const stops = graph.windows.map((w) => (total += w));
+    const when = (id) => stops[(due.get(id) || stops.length) - 1];
+    const complete = (ready, duration) => {
+      let start = 0;
+      for (const end of stops) {
+        const finish = Math.max(ready, start) + duration;
+        if (finish <= end) return finish;
+        start = end;
+      }
+      return Infinity;
+    };
+    const parentEnd = (group, any) => {
+      let best = any ? Infinity : 0;
+      for (const x of tasks) {
+        if (!(group & x.bit)) continue;
+        const at = ends.get(x.id);
+        best = any ? Math.min(best, at) : Math.max(best, at);
+      }
+      return best;
+    };
+    const release = (t) =>
+      t.any.reduce((v, g) => Math.max(v, parentEnd(g, true)), parentEnd(t.must, false));
+    for (let pass = 0; pass < tasks.length; pass++) {
+      let stable = true;
+      for (const task of tasks) {
+        const start = release(task),
+          finish = complete(start, task.minutes);
+        if (finish > when(task.id))
+          return {
+            kind: "window",
+            id: task.id,
+            minutes: task.minutes,
+            from: start,
+            until: when(task.id),
+            earliestFinish: Number.isFinite(finish) ? finish : null,
+          };
+        if (finish > ends.get(task.id)) {
+          ends.set(task.id, finish);
+          stable = false;
+        }
+      }
+      if (stable) break;
+    }
+    let best = null;
+    const intervals = tasks.map((t) => ({
+      id: t.id,
+      minutes: t.minutes,
+      from: release(t),
+      until: when(t.id),
+    }));
+    for (const from of new Set([0, ...intervals.map((x) => x.from)])) {
+      for (const until of new Set(intervals.map((x) => x.until))) {
+        if (until <= from) continue;
+        const inside = intervals.filter((t) => t.from >= from && t.until <= until);
+        const needed = sum(inside.map((t) => t.minutes)),
+          available = until - from;
+        if (needed <= available || (best && needed - available <= best.needed - best.available))
+          continue;
+        best = { kind: "crowded", from, until, needed, available, topics: inside.map((t) => t.id) };
+      }
+    }
+    return best;
+  }
+
   function plan(model, options = {}) {
     try {
       const graph = setup(model, options);
@@ -216,6 +290,7 @@ const StudySegments = ((Routes) => {
           capacity,
           frontier,
           labels,
+          pressure: pressure(graph, frontier[0]),
         },
         move,
       );

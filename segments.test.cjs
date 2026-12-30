@@ -328,3 +328,29 @@ test("Compare every point with all assignments in small notebooks", () => {
     }
   }
 });
+
+test("A congestion explanation refers to the original windows, even after a transfer", () => {
+  const g = labs("");
+  const x = compare(g);
+  assert.deepEqual(x.pressure, {
+    kind: "crowded",
+    from: 41,
+    until: 53,
+    needed: 18,
+    available: 12,
+    topics: [0, 1],
+  });
+  assert.deepEqual(S.choose(x, 1).pressure, x.pressure);
+  assert.equal(compare(g, { windows: [13, 14, 16, 10] }).pressure, null);
+  assert.deepEqual(compare(g, { due: [[0, 2]] }).pressure, {
+    kind: "window",
+    id: 0,
+    minutes: 8,
+    from: 41,
+    until: 27,
+    earliestFinish: 51,
+  });
+  const big = S.plan(parseNotebook("# Read\n@minutes 31"), { goals: [0], windows: [30, 30] });
+  assert.equal(big.pressure.earliestFinish, null);
+  assert.equal(big.pressure.minutes, 31);
+});

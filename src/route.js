@@ -18,6 +18,7 @@
   let zh=false, source='', book, example=false, originalGoals=[], chosen, uses, costs;
   let stepPage=0, page=0, route=0, completed=new Set(), ticket=0, reading=false, dirty=false;
   let lastError=null, lastLang='', loaded=false;
+  __WINDOW_CONTROLS__
   function focus(id) {
     const element=el(id);
     element.focus({preventScroll:true});
@@ -27,19 +28,21 @@
     document.documentElement.lang=lang('en','zh-Hans');
     document.title=lang('FieldAtlas · Plan shared prerequisites','FieldAtlas · 多目标学习规划');
     for (const [e,en] of bilingual) e.textContent=lang(en,e.dataset.zh);
-    el('r-lang').href=lang('#route-zh','#route');
+    el('r-lang').href='#'+workspace+lang('-zh','');
     el('r-lang').textContent=lang('中文','English');
     el('r-lang').lang=lang('zh-Hans','en');
     el('r-map').textContent=lang('Notebook map','笔记地图 EN');
     el('r-map').lang=document.documentElement.lang;
-    if (!example) {
+    windowText();
+    if (!example&&!windowed) {
       el('r-title').textContent=lang('Plan your study session.','安排一次学习。');
       el('r-sub').textContent=lang('Combine goals, share preparation and check your time budget.',
         '合并多个学习目标，找出可以共用的先修课，再看时间够不够。');
     }
   }
   function display() {
-    const active=['#route','#route-zh'].includes(location.hash);
+    const target=location.hash.slice(1).replace(/-zh$/,'');
+    const active=['route','windows','early','minute'].includes(target);
     map.hidden=active;
     root.hidden=!active;
     if (!active) {
@@ -48,15 +51,17 @@
       if (loaded) {drawLines(); if (location.hash==='#notebook') window.scrollTo(0,0);}
       return;
     }
-    zh=location.hash==='#route-zh';
+    zh=location.hash.endsWith('-zh');
+    const changing=workspace!==target;
+    if(changing)enterWorkspace(target);
     if (!loaded) loadBook(demos[sampleName()],[0,1],true);
-    else if (lastLang!==sampleName()) {
+    else if (lastLang!==sampleName()||changing) {
       // Translate built-in names without losing a selection, estimate or mark.
       if (example && !dirty && !reading) {
         el('r-source').value=source=demos[sampleName()];
         book=parseNotebook(source);
       }
-      changeText(); showFileMessage(); renderItems(); run(false);
+      changeText(); showFileMessage(); renderItems(); syncWindows(); run(changing);
     }
     lastLang=sampleName();
     window.scrollTo(0,0);
@@ -68,7 +73,9 @@
     originalGoals=goals.filter(i=>i>=0&&i<book.notes.length);
     el('r-source').value=raw;
     el('r-input').open=false;
-    el('r-budget').value=isExample?'40':'';
+    normalBudget=isExample?'40':'';
+    windowBudget='';
+    el('r-budget').value=windowed?windowBudget:normalBudget;
     el('r-calendar').open=false;
     el('r-baseline').open=false;
     if (!root.hidden) changeText();
@@ -77,6 +84,7 @@
   function reset() {
     uses=book.notes.map(n=>originalGoals.includes(n.id)?'goal':'open');
     costs=book.notes.map(n=>String(n.minutes));
+    resetWindows();
     el('r-find').value=''; page=0;
     renderItems(); run();
   }
@@ -110,7 +118,11 @@
       const labels=[['open','Option','可选'],['goal','Goal','目标'],['known','Known','已掌握'],['avoid','Skip','跳过']];
       for (const [value,en,cn] of labels) select.add(new Option(lang(en,cn),value));
       select.value=row.dataset.use=uses[id];
-      select.addEventListener('change',()=>{uses[id]=row.dataset.use=select.value;run();});
+      select.addEventListener('change',()=>{
+        uses[id]=row.dataset.use=select.value;
+        if(select.value!=='goal')deadlines.delete(id);
+        syncDeadlines();run();
+      });
       row.append(name,time,select); box.append(row);
     }
   }
@@ -122,6 +134,11 @@
   }
   function explain(code) {
     const errors={
+      windows:['Use 1–16 windows, each with 0–1,440 whole minutes.','请提供 1 至 16 个时段，每段为 0 至 1,440 的整数分钟。'],
+      move:['Use 0–23,040 whole minutes for transfers.','可挪用时间为 0 至 23,040 的整数分钟。'],
+      due:['Set a valid deadline for each goal, or leave it open.','请选择有效的目标截止时段，或不设截止时间。'],
+      day:['No order can meet these deadlines within the 1,440-minute limit per window. Add windows or adjust a deadline.','即使每段扩至 1,440 分钟也排不下。请增加时段或改变目标期限。'],
+      scope:['More than 30 relevant topics. Try a smaller set of goals or mark prior knowledge.','相关课题超过 30 个。请减少目标，或标记已掌握的课。'],
       size:['Try at most 10,000 notes and 50,000 dependency links.','请减少至 10,000 篇笔记、50,000 条先修链接以内。'],
       goals:['Choose between 1 and 8 goals.','请选择 1 至 8 个目标。'],
       selection:['Check the selected topics.','请核对所选笔记。'],
@@ -140,7 +157,7 @@
   }
   function problem(e) {
     const ul=node('ul',undefined,'r-fail');
-    if (e.status==='blocked') {
+    if (e.status==='blocked'&&e.reasons) {
       for (const row of e.reasons.slice(0,24)) {
         const more=row.avoid?lang('skipped','已跳过'):row.options.slice(0,8).map(l=>{
           if (l.to!==null) return nameAt(l.to);
@@ -215,6 +232,7 @@
   function impact(step) {
     const opts=settings();
     opts.avoid.push(step.id);
+    if(windowed)return windowImpact(opts);
     const other=StudyRoutes.plan(book,opts);
     if (other.status!=='ok') return explain(other.code||other.status);
     const penalty=other.total-chosen.total;
@@ -268,7 +286,9 @@
       titleNode.title=title(i);
       if (step.goal) titleNode.append(node('span',lang('Goal','目标'),'r-badge'));
       if (r.count>1 && !step.common) titleNode.append(node('span',lang('Varies','可替换'),'r-badge r-alt'));
-      top.append(titleNode,node('span',m(step.minutes)+' · '+step.from+'–'+step.until,'r-dur'));
+      const start=windowed?lang('Window ','时段 ')+r.slots[pos]+' · ':'';
+      const clock=windowed?'':' · '+step.from+'–'+step.until;
+      top.append(titleNode,node('span',start+m(step.minutes)+clock,'r-dur'));
       body.append(top);
       if (step.needs.length) {
         const witnesses=step.needs.slice(0,40).map(id=>nameAt(id)+(uses[id]==='known'?lang(' (known)','（已掌握）'):''));
@@ -329,11 +349,21 @@
       byRole('avoid').length+lang(' skipped',' 篇跳过')];
     el('r-advice').textContent=info.join(' · ')+lang('. Time changes here leave your Markdown untouched.',
       '。在这里修改时间不会改动原文。');
-    const r=chosen=(reading||dirty)?{status:'invalid',code:reading?'reading':'dirty'}:StudyRoutes.plan(book,opts);
+    el('w-tools').hidden=true;
+    el('r-baseline').hidden=windowed;
+    el('w-json').hidden=!windowed;
+    if(windowed)refreshWindowTitle();
+    schedule=null;
+    const r=chosen=(reading||dirty)?{status:'invalid',code:reading?'reading':'dirty'}:
+      windowed?windowPlan(opts):StudyRoutes.plan(book,opts);
     el('r-bars').replaceChildren(); el('r-steps').replaceChildren(); el('r-compare').replaceChildren();
     el('r-walk').hidden=r.status!=='ok';
     if (r.status!=='ok') { problem(r);return; }
     if (route>=r.routes.length) {route=0;clearMarks();}
+    if(windowed){
+      el('r-variants').replaceChildren();
+      windowScore();renderSteps();return;
+    }
     score(r);
     const variants=el('r-variants');
     variants.replaceChildren();
@@ -359,7 +389,9 @@
     el('r-marked').textContent=completed.size+lang(' completed',' 步已完成');
   }
   el('r-save').onclick=()=>{
-    if (chosen.status==='ok') save('fieldatlas-plan.md',StudyRoutes.checklist(book,chosen,route,zh),'text/markdown;charset=utf-8');
+    if(chosen.status!=='ok')return;
+    if(windowed)save('fieldatlas-windows.md',StudySegments.checklist(book,schedule,zh),'text/markdown;charset=utf-8');
+    else save('fieldatlas-plan.md',StudyRoutes.checklist(book,chosen,route,zh),'text/markdown;charset=utf-8');
   };
   el('r-date').oninput=showMarked;
   el('r-roster').onclick=()=>{

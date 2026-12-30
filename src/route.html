@@ -2,7 +2,7 @@
   <a href="#r-result" class="jump" id="r-jump" data-zh="跳至规划结果">Skip to route</a>
   <header class="r-mast">
     <span class="r-logo"><span aria-hidden="true">Φ</span> FieldAtlas</span>
-    <nav><a href="#notebook" lang="en" id="r-map">Notebook map</a><a id="r-lang" href="#route-zh" lang="zh-Hans">中文</a></nav>
+    <nav><a id="w-switch" href="#windows">Fit study windows</a><a href="#notebook" lang="en" id="r-map">Notebook map</a><a id="r-lang" href="#route-zh" lang="zh-Hans">中文</a></nav>
   </header>
   <main>
     <section class="r-intro" aria-labelledby="r-title">
@@ -28,6 +28,7 @@
           <h2 id="r-notes-title" tabindex="-1" data-zh="学习笔记">Notebook</h2>
           <button id="r-demo" data-zh="重载示例">Reset example</button>
         </div>
+        <!-- WINDOWS -->
         <details id="r-input">
           <summary data-zh="导入或编辑 Markdown">Import or edit Markdown</summary>
           <p data-zh="一个一级标题表示一节课。导入会替换此草稿，可选择最多 256 个 UTF-8 文件，总计 2 MB。应用草稿会清空原来的选择和学习记录。">Use a # heading for each topic. Import replaces the draft with up to 256 UTF-8 files, 2 MB total. Applying a draft clears selections and completion marks.</p>
@@ -49,7 +50,7 @@
 @needs Basics</pre>
         </details>
         <div class="r-time">
-          <label for="r-budget" data-zh="时间上限">Time budget</label>
+          <label id="r-budget-label" for="r-budget" data-zh="时间上限">Time budget</label>
           <input id="r-budget" type="text" pattern="[0-9]*" inputmode="numeric" value="40" size="5" maxlength="8">
           <span data-zh="分钟">min</span>
         </div>
@@ -80,11 +81,23 @@
         </div>
         <div id="r-summary" role="status" aria-atomic="true"></div>
         <div id="r-bars"></div>
+        <div id="w-tools" hidden>
+          <div id="w-offer" class="w-offer"></div>
+          <div class="w-action">
+            <button id="w-adjust"></button>
+            <button id="w-early"></button>
+          </div>
+          <details id="w-details">
+            <summary data-zh="为什么这是最少的调整？">Why is this the smallest change?</summary>
+            <div id="w-reasons"></div>
+          </details>
+        </div>
       </section>
       <section id="r-walk" class="r-card" aria-labelledby="r-h-steps">
         <div class="r-split">
           <h2 id="r-h-steps" tabindex="-1" data-zh="学习顺序">Study order</h2>
-          <button id="r-save" data-zh="下载清单 ↓">Get checklist ↓</button>
+          <div class="w-download"><button id="w-json" hidden data-zh="导出编号方案">Save IDs</button>
+          <button id="r-save" data-zh="下载清单 ↓">Get checklist ↓</button></div>
         </div>
         <div id="r-variants"></div>
         <p id="r-plan-hint"></p>
